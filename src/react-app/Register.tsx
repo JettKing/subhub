@@ -29,9 +29,11 @@ export default function Register() {
     } finally { setBusy(false); }
   }
 
+  if (enabled === null) return null;
+
   return <main className="login-page"><div className="orb orb-a"/><div className="orb orb-b"/><form className="login-card glass" onSubmit={submit}>
     <div className="logo-mark"><Layers3 size={70} strokeWidth={2.5}/></div><h1>会员注册</h1>
-    {enabled === false ? <><p className="error">当前暂未开放注册，请联系管理员。</p><Link className="gradient-btn register-link" to="/login">返回登录</Link></> : enabled === null ? <p className="muted">正在检查注册状态…</p> : <>
+    {enabled === false ? <><p className="error">当前暂未开放注册，请联系管理员。</p><Link className="gradient-btn register-link" to="/login">返回登录</Link></> : <>
       <label className="field"><KeyRound size={20}/><input required value={authorizationCode} onChange={e=>setAuthorizationCode(e.target.value)} placeholder="会员授权码" autoComplete="off" maxLength={80}/></label>
       <label className="field"><UserRound size={20}/><input required value={username} onChange={e=>setUsername(e.target.value)} placeholder="用户名（3–32 位字母、数字或 ._-）" autoComplete="username" minLength={3} maxLength={32}/></label>
       <label className="field"><UserRound size={20}/><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="显示名称（选填）" autoComplete="nickname" maxLength={30}/></label>
