@@ -460,7 +460,7 @@ export default function AdminClient({
 
           {tab === "注册设置" && <div className="panel registration-panel">
             <div className="panel-title"><h3>会员授权码注册</h3><span className={registrationEnabled ? "status-ok" : "muted"}>{registrationEnabled ? "注册开放中" : "注册已关闭"}</span></div>
-            <p className="muted">开放后，用户凭会员授权码注册并立即开通 VIP。VIP 有效期从注册成功时开始计算；管理员生成授权码时设置天数（默认 30 天）。每个授权码仅可使用一次，生成后 7 天过期。</p>
+            <p className="muted">开放注册后，用户可凭授权码注册并立即开通 VIP；VIP 有效期从注册成功时开始计算。授权码可设置 VIP 天数（默认 30 天），每枚仅能使用一次，生成后 7 天内有效。</p>
             <div className="registration-actions">
               <button className="primary-small" disabled={isBusy} onClick={() => toggleRegistration(!registrationEnabled)}>
                 {registrationEnabled ? "关闭注册入口" : "开放注册入口"}
@@ -471,7 +471,7 @@ export default function AdminClient({
             </div>
             <p className="muted">当前未使用且未过期的授权码：{activeCodes}</p>
             {authorizationCode && <div className="invite-result" role="status">
-              <b>请立即复制并发送给受邀用户（关闭此页面后无法再次查看）：</b>
+              <b>完整授权码仅显示这一次，请立即复制并发送给受邀用户；关闭后无法再次查看。</b>
               <code>{authorizationCode}</code>
               <button className="text-btn" onClick={() => void navigator.clipboard.writeText(authorizationCode).then(() => notify("授权码已复制", "success")).catch(() => notify("复制失败，请手动复制", "error"))}>复制授权码</button>
             </div>}
@@ -484,7 +484,7 @@ export default function AdminClient({
                 <RefreshCw size={14}/>{pendingAction === "load-authorization-codes" ? "读取中…" : "刷新列表"}
               </button>
             </div>
-            <p className="muted code-list-note">完整授权码只在生成时显示一次；此处使用哈希尾码作识别，无法还原完整码。</p>
+            <p className="muted code-list-note">完整授权码仅在生成时显示一次，请及时复制保存。列表中的哈希尾码仅用于辨认记录，不能用于注册，也无法还原完整授权码。</p>
             <div className="table-scroll">
               <table className="authorization-code-table">
                 <thead><tr><th>哈希尾码</th><th>状态</th><th>VIP 天数</th><th>生成者</th><th>生成时间</th><th>过期时间</th><th>使用时间</th><th>使用者</th></tr></thead>
