@@ -181,28 +181,24 @@ app.get('/api/sub/:token', async c => {
   const accept = c.req.header('accept');
   if (accept) requestHeaders.set('accept', accept);
 
-  let response: Response | null = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      response = await fetch(target.toString(), { headers: requestHeaders, signal: AbortSignal.timeout(20000) });
-      if (response.ok) break;
-    } catch {
-      if (attempt === 1) return c.text('Upstream subscription is unavailable', 502);
+  try {
+    const response = await fetch(target.toString(), { headers: requestHeaders, signal: AbortSignal.timeout(60000) });
+    if (!response.ok || (response.url && new URL(response.url).protocol !== 'https:')) return c.text('Upstream subscription is unavailable', 502);
+    const length = Number(response.headers.get('content-length') || 0);
+    if (length > 2 * 1024 * 1024) return c.text('Upstream subscription response is too large', 502);
+    const headers = new Headers({
+      'Content-Type': response.headers.get('content-type') || 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    for (const name of ['profile-update-interval', 'subscription-userinfo']) {
+      const value = response.headers.get(name);
+      if (value) headers.set(name, value);
     }
+    return new Response(response.body, { status: 200, headers });
+  } catch {
+    return c.text('Upstream subscription is unavailable', 502);
   }
-  if (!response?.ok || (response.url && new URL(response.url).protocol !== 'https:')) return c.text('Upstream subscription is unavailable', 502);
-  const length = Number(response.headers.get('content-length') || 0);
-  if (length > 2 * 1024 * 1024) return c.text('Upstream subscription response is too large', 502);
-  const headers = new Headers({
-    'Content-Type': response.headers.get('content-type') || 'text/plain; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-  });
-  for (const name of ['profile-update-interval', 'subscription-userinfo']) {
-    const value = response.headers.get(name);
-    if (value) headers.set(name, value);
-  }
-  return new Response(response.body, { status: 200, headers });
 });
 app.notFound(c => c.env.ASSETS.fetch(c.req.raw));
 app.onError((err,c)=>{ console.error(err); return json(c,{error:'服务器内部错误'},500); });
