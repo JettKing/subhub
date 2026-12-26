@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "subhub",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-25",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "subhub-db",
+      "database_id": "e580ecab-6d62-4df0-8842-1d95baf25a92",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

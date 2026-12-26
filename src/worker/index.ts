@@ -1,0 +1,64 @@
+import { Hono } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { sign, verify } from 'hono/jwt';
+import { z } from 'zod';
+
+type D1Statement = { bind(...values: unknown[]): D1Statement; first<T = any>(): Promise<T | null>; all<T = any>(): Promise<{ results: T[] }>; run(): Promise<unknown> };
+type D1Database = { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<unknown[]> };
+type AssetFetcher = { fetch(request: Request): Promise<Response> };
+type Env = { Bindings: { DB: D1Database; ASSETS: AssetFetcher; AUTH_SECRET: string } };
+const app = new Hono<Env>();
+const id = () => crypto.randomUUID();
+const json = (c: any, data: unknown, status = 200) => c.json(data, status);
+const now = () => new Date().toISOString();
+const cookieOptions = { httpOnly: true as const, secure: true, sameSite: 'Lax' as const, path: '/', maxAge: 604800 };
+
+async function passwordHash(password: string, salt: string = crypto.randomUUID()) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: 210000, hash: 'SHA-256' }, key, 256);
+  return `${salt}:${Array.from(new Uint8Array(bits), b => b.toString(16).padStart(2, '0')).join('')}`;
+}
+async function passwordVerify(password: string, stored: string) {
+  const [salt, expected] = stored.split(':'); if (!salt || !expected) return false;
+  const actual = await passwordHash(password, salt); return actual === stored;
+}
+async function currentUser(c: any) {
+  const token = getCookie(c, 'subhub_session'); if (!token) return null;
+  try { const payload = await verify(token, c.env.AUTH_SECRET, 'HS256'); if (!payload.sub) return null;
+    return await c.env.DB.prepare('SELECT id, username, display_name AS displayName, role, vip, expires_at AS expiresAt, traffic_limit_gb AS trafficLimitGb, traffic_used_gb AS trafficUsedGb FROM users WHERE id=?').bind(payload.sub).first();
+  } catch { return null; }
+}
+async function requireUser(c: any) { const u = await currentUser(c); if (!u) throw new Error('UNAUTHORIZED'); return u; }
+async function requireAdmin(c: any) { const u: any = await requireUser(c); if (u.role !== 'ADMIN') throw new Error('FORBIDDEN'); return u; }
+app.use('/api/*', async (c, next) => { c.header('Cache-Control', 'no-store'); await next(); });
+app.get('/api/health', c => json(c, { ok: true, service: 'subhub-workers', time: now() }));
+app.post('/api/auth/login', async c => {
+  const parsed = z.object({ username: z.string().min(1), password: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return json(c, { error: '请求参数无效' }, 400);
+  const user: any = await c.env.DB.prepare('SELECT id,username,password_hash,role FROM users WHERE username=?').bind(parsed.data.username).first();
+  if (!user || !(await passwordVerify(parsed.data.password, user.password_hash))) return json(c, { error: '用户名或密码错误' }, 401);
+  const token = await sign({ sub: user.id, role: user.role, exp: Math.floor(Date.now()/1000) + 604800 }, c.env.AUTH_SECRET);
+  setCookie(c, 'subhub_session', token, { ...cookieOptions, secure: new URL(c.req.url).protocol === 'https:' }); return json(c, { role: user.role });
+});
+app.post('/api/auth/logout', c => { deleteCookie(c, 'subhub_session', { path: '/' }); return json(c, { ok: true }); });
+app.get('/api/auth/me', async c => { const u = await currentUser(c); return u ? json(c, { user: u }) : json(c, { user: null }, 401); });
+app.get('/api/admin/overview', async c => { try { const a: any = await requireAdmin(c);
+  const [members, upstreams, announcements] = await Promise.all([
+    c.env.DB.prepare("SELECT COUNT(*) n FROM users WHERE role='MEMBER'").first(),
+    c.env.DB.prepare('SELECT id,name,endpoint,status FROM upstreams').all(),
+    c.env.DB.prepare('SELECT id,title,content,published FROM announcements ORDER BY created_at DESC').all()
+  ]);
+  return json(c, { admin:a.displayName, stats:{members:(members as any)?.n||0,upstreams:upstreams.results.length}, upstreams:upstreams.results, announcements:announcements.results });
+ } catch { return json(c,{error:'无权限' },403); } });
+app.get('/api/admin/members', async c => { try { await requireAdmin(c); const r=await c.env.DB.prepare("SELECT id,username,display_name AS displayName,vip,expires_at AS expiresAt,traffic_limit_gb AS trafficLimitGb,traffic_used_gb AS trafficUsedGb FROM users WHERE role='MEMBER' ORDER BY created_at DESC").all(); return json(c,{members:r.results}); } catch { return json(c,{error:'无权限'},403); } });
+app.post('/api/admin/members', async c => { try { await requireAdmin(c); const b=z.object({username:z.string().min(3),password:z.string().min(8),displayName:z.string().min(1)}).parse(await c.req.json()); const uid=id(); await c.env.DB.prepare('INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)').bind(uid,b.username,await passwordHash(b.password),b.displayName,'MEMBER').run(); return json(c,{id:uid}); } catch { return json(c,{error:'创建失败，请检查用户名是否重复及密码长度'},400); } });
+app.patch('/api/admin/members/:id', async c => { try { await requireAdmin(c); const b=z.object({days:z.number().int().min(1).max(3650),vip:z.boolean().optional()}).parse(await c.req.json()); const u:any=await c.env.DB.prepare('SELECT expires_at FROM users WHERE id=?').bind(c.req.param('id')).first(); if(!u) return json(c,{error:'会员不存在'},404); const base=u.expires_at && new Date(u.expires_at)>new Date()?new Date(u.expires_at):new Date(); const expiresAt=new Date(base.getTime()+b.days*86400000).toISOString(); await c.env.DB.prepare('UPDATE users SET expires_at=?,vip=?,updated_at=? WHERE id=?').bind(expiresAt,b.vip===false?0:1,now(),c.req.param('id')).run(); return json(c,{ok:true,expiresAt}); } catch { return json(c,{error:'续期失败'},400); } });
+app.post('/api/admin/upstreams', async c => { try { await requireAdmin(c); const b=z.object({name:z.string().min(1),endpoint:z.string().url()}).parse(await c.req.json()); const uid=id(); await c.env.DB.prepare('INSERT INTO upstreams(id,name,endpoint) VALUES(?,?,?)').bind(uid,b.name,b.endpoint).run(); return json(c,{id:uid,...b,status:'正常'}); } catch { return json(c,{error:'添加上游失败'},400); } });
+app.post('/api/admin/announcements', async c => { try { await requireAdmin(c); const b=z.object({title:z.string().min(1),content:z.string().min(1)}).parse(await c.req.json()); const aid=id(); await c.env.DB.prepare('INSERT INTO announcements(id,title,content) VALUES(?,?,?)').bind(aid,b.title,b.content).run(); return json(c,{id:aid,...b,published:true}); } catch { return json(c,{error:'发布失败'},400); } });
+app.get('/api/member/data', async c => { try { const u:any=await requireUser(c); const [subs,ann]=await Promise.all([c.env.DB.prepare('SELECT id,protocol,token FROM subscriptions WHERE user_id=? AND enabled=1 ORDER BY created_at').bind(u.id).all(),c.env.DB.prepare('SELECT id,title,content FROM announcements WHERE published=1 ORDER BY created_at DESC LIMIT 3').all()]); return json(c,{user:u,subscriptions:subs.results,announcements:ann.results}); } catch { return json(c,{error:'未登录'},401); } });
+app.patch('/api/member/profile', async c => { try { const u:any=await requireUser(c); const {displayName}=z.object({displayName:z.string().min(1).max(30)}).parse(await c.req.json()); await c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(displayName,now(),u.id).run(); return json(c,{ok:true}); } catch { return json(c,{error:'更新失败'},400); } });
+app.post('/api/member/reset', async c => { try { const u:any=await requireUser(c); const protocols=['V2ray','Clash','Sing-box','Shadowrocket','Quantumult X']; const stmts=[c.env.DB.prepare('DELETE FROM subscriptions WHERE user_id=?').bind(u.id),...protocols.map(p=>c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) VALUES(?,?,?,?)').bind(id(),u.id,p,Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('')))]; await c.env.DB.batch(stmts); return json(c,{ok:true}); } catch { return json(c,{error:'重置失败'},400); } });
+app.get('/api/sub/:token', async c => { const r:any=await c.env.DB.prepare('SELECT s.protocol,s.enabled,u.display_name AS displayName,u.vip,u.expires_at AS expiresAt FROM subscriptions s JOIN users u ON u.id=s.user_id WHERE s.token=?').bind(c.req.param('token')).first(); if(!r||!r.enabled||!r.vip||(r.expiresAt&&new Date(r.expiresAt)<new Date())) return c.text('Subscription unavailable',404); const payload=btoa(`# SUBHUB ${r.protocol}\n# User: ${r.displayName}\n# Subscription profile placeholder\n`); return c.text(payload,200,{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':`inline; filename="${String(r.protocol).toLowerCase()}-subscription.txt"`}); });
+app.notFound(c => c.env.ASSETS.fetch(c.req.raw));
+app.onError((err,c)=>{ console.error(err); return json(c,{error:'服务器内部错误'},500); });
+export default app;

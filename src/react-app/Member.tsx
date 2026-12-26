@@ -1,0 +1,24 @@
+
+"use client";
+import { useState } from "react";
+import QRCode from "qrcode";
+import { Layers3, LogOut, Crown, RefreshCw, LockKeyhole, Copy, Headphones, Pencil, Check, X } from "lucide-react";
+type User={id:string;username:string;displayName:string;vip:boolean;expiresAt:string|null;trafficLimitGb:number;trafficUsedGb:number};
+type Sub={id:string;protocol:string;token:string};
+export default function MemberClient({user,subscriptions,announcements}:{user:User;subscriptions:Sub[];announcements:{id:string;title:string;content:string}[]}) {
+ const [qr,setQr]=useState<string|null>(null),[notice,setNotice]=useState(""),[editing,setEditing]=useState(false),[name,setName]=useState(user.displayName);
+ async function copy(token:string){await navigator.clipboard.writeText(`${location.origin}/api/sub/${token}`);setNotice("订阅链接已复制");setTimeout(()=>setNotice(""),2200)}
+ async function showQr(token:string){setQr(await QRCode.toDataURL(`${location.origin}/api/sub/${token}`,{width:220,margin:1}));}
+ async function logout(){await fetch("/api/auth/logout",{method:"POST"});location.href="/login"}
+ async function rename(){const r=await fetch("/api/member/profile",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({displayName:name})});if(r.ok)setEditing(false);else setNotice("修改失败")}
+ async function reset(){if(!confirm("确定重置所有订阅链接？旧链接将失效。"))return;const r=await fetch("/api/member/reset",{method:"POST"});if(r.ok)location.reload();else setNotice("重置失败")}
+ const days=user.expiresAt?Math.max(0,Math.ceil((new Date(user.expiresAt).getTime()-Date.now())/86400000)):0;
+ return <main className="member-page"><header className="member-top glass"><div className="brand"><Layers3/> <b>SUBHUB</b></div><button className="light-btn" onClick={logout}><LogOut size={17}/>退出登录</button></header>
+ <section className="member-profile glass"><div className="avatar">✦</div><div className="profile-info"><div className="name-row">{editing?<><input value={name} onChange={e=>setName(e.target.value)}/><button className="icon-btn" onClick={rename}><Check/></button><button className="icon-btn" onClick={()=>setEditing(false)}><X/></button></>:<><h2>{user.displayName}</h2><button className="icon-btn" onClick={()=>setEditing(true)}><Pencil size={15}/></button></>}<span className="vip"><Crown size={14}/> VIP</span></div><p>剩余流量：<strong>无限制流量</strong></p><p>到期时间：{user.expiresAt?new Date(user.expiresAt).toLocaleDateString("zh-CN"):"未设置"}（剩余 {days} 天）</p></div>
+ <div className="profile-actions"><button className="light-btn" onClick={reset}><RefreshCw/>重置订阅</button><button className="light-btn" onClick={()=>setNotice("请联系管理员重置密码")}><LockKeyhole/>修改密码</button></div></section>
+ <section className="subscription glass"><h3>🔗 订阅链接 <small>（支持以下 5 种格式）</small></h3><div className="sub-list">{["V2ray","Clash","Sing-box","Shadowrocket","Quantumult X"].map((p,i)=>{const s=subscriptions.find(x=>x.protocol===p);return <div className="sub-row" key={p}><span className={`proto proto-${i}`}>{["V","◆","⬡","➤","QX"][i]}</span><b>{p} 订阅</b><span className="sub-spacer"/>{s?<><button className="copy-btn" onClick={()=>copy(s.token)}><Copy size={16}/>复制</button><button className="qr-btn" onClick={()=>showQr(s.token)}>▦</button></>:<span className="muted">未配置</span>}</div>})}</div>
+ <div className="support"><Headphones/>如有问题，请联系管理员</div></section>
+ {announcements.length>0&&<section className="glass announcements"><h3>系统公告</h3>{announcements.map(a=><div key={a.id}><b>{a.title}</b><p>{a.content}</p></div>)}</section>}
+ {notice&&<div className="toast">{notice}</div>}{qr&&<div className="modal-backdrop" onClick={()=>setQr(null)}><div className="qr-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setQr(null)}>×</button><h3>扫描订阅二维码</h3><img src={qr}/></div></div>}
+ </main>
+}
