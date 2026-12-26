@@ -54,8 +54,8 @@ export default function AdminClient({
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
   const [members, setMembers] = useState<Member[]>([]);
   const [registrationEnabled, setRegistrationEnabled] = useState(false);
-  const [activeInvites, setActiveInvites] = useState(0);
-  const [inviteCode, setInviteCode] = useState("");
+  const [activeCodes, setActiveCodes] = useState(0);
+  const [authorizationCode, setAuthorizationCode] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState("");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export default function AdminClient({
   useEffect(() => {
     void api("/api/admin/registration").then((data) => {
       setRegistrationEnabled(data.enabled);
-      setActiveInvites(data.activeInvites);
+      setActiveCodes(data.activeCodes);
     }).catch(() => notify("无法读取注册设置", "error"));
   }, []);
 
@@ -269,12 +269,18 @@ export default function AdminClient({
     });
   }
 
-  function generateInvite() {
-    void runAction("generate-invite", async () => {
-      const data = await api("/api/admin/registration/invites", "POST", {});
-      setInviteCode(data.code);
-      setActiveInvites((count) => count + 1);
-      return "邀请码已生成（仅显示一次，有效期 7 天）";
+  function generateAuthorizationCode() {
+    void runAction("generate-authorization-code", async () => {
+      const input = window.prompt("授权码开通 VIP 天数（1–3650）", "30");
+      if (input === null) return false;
+      const durationDays = Number(input);
+      if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
+        throw new Error("VIP 天数须为 1–3650 的整数");
+      }
+      const data = await api("/api/admin/registration/codes", "POST", { durationDays });
+      setAuthorizationCode(data.code);
+      setActiveCodes((count) => count + 1);
+      return `${durationDays} 天会员授权码已生成（仅显示一次，有效期 7 天）`;
     });
   }
 
@@ -421,21 +427,21 @@ export default function AdminClient({
           </div>}
 
           {tab === "注册设置" && <div className="panel registration-panel">
-            <div className="panel-title"><h3>邀请码注册</h3><span className={registrationEnabled ? "status-ok" : "muted"}>{registrationEnabled ? "注册开放中" : "注册已关闭"}</span></div>
-            <p className="muted">开放后，用户需持有效邀请码才能创建账号。邀请码仅可使用一次，生成后 7 天过期；新账号默认未开通 VIP，仍由管理员决定是否续期。</p>
+            <div className="panel-title"><h3>会员授权码注册</h3><span className={registrationEnabled ? "status-ok" : "muted"}>{registrationEnabled ? "注册开放中" : "注册已关闭"}</span></div>
+            <p className="muted">开放后，用户凭会员授权码注册并立即开通 VIP。VIP 有效期从注册成功时开始计算；管理员生成授权码时设置天数（默认 30 天）。每个授权码仅可使用一次，生成后 7 天过期。</p>
             <div className="registration-actions">
               <button className="primary-small" disabled={isBusy} onClick={() => toggleRegistration(!registrationEnabled)}>
                 {registrationEnabled ? "关闭注册入口" : "开放注册入口"}
               </button>
-              <button className="light-btn" disabled={isBusy} onClick={generateInvite}>
-                <Plus size={16}/>{pendingAction === "generate-invite" ? "生成中…" : "生成邀请码"}
+              <button className="light-btn" disabled={isBusy} onClick={generateAuthorizationCode}>
+                <Plus size={16}/>{pendingAction === "generate-authorization-code" ? "生成中…" : "生成会员授权码"}
               </button>
             </div>
-            <p className="muted">当前未使用且未过期的邀请码：{activeInvites}</p>
-            {inviteCode && <div className="invite-result" role="status">
+            <p className="muted">当前未使用且未过期的授权码：{activeCodes}</p>
+            {authorizationCode && <div className="invite-result" role="status">
               <b>请立即复制并发送给受邀用户（关闭此页面后无法再次查看）：</b>
-              <code>{inviteCode}</code>
-              <button className="text-btn" onClick={() => void navigator.clipboard.writeText(inviteCode).then(() => notify("邀请码已复制", "success")).catch(() => notify("复制失败，请手动复制", "error"))}>复制邀请码</button>
+              <code>{authorizationCode}</code>
+              <button className="text-btn" onClick={() => void navigator.clipboard.writeText(authorizationCode).then(() => notify("授权码已复制", "success")).catch(() => notify("复制失败，请手动复制", "error"))}>复制授权码</button>
             </div>}
           </div>}
         </div>

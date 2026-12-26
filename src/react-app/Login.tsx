@@ -19,6 +19,6 @@ export default function Login() {
     <label className="field"><LockKeyhole size={20}/><input value={username} onChange={e=>setUsername(e.target.value)} placeholder="用户名" autoComplete="username"/></label>
     <label className="field"><LockKeyhole size={20}/><input value={password} onChange={e=>setPassword(e.target.value)} placeholder="请输入登录密码" type="password" autoComplete="current-password"/></label>
     {error&&<p className="error">{error}</p>}<button className="gradient-btn" disabled={busy}>{busy?<LoaderCircle className="spin"/>:"登 录"}</button>
-    <div className="login-foot">忘记密码？请联系管理员{registrationEnabled&&<> · <Link to="/register">邀请码注册</Link></>}</div>
+    <div className="login-foot">忘记密码？请联系管理员{registrationEnabled&&<> · <Link to="/register">授权码注册</Link></>}</div>
   </form></main>
 }
