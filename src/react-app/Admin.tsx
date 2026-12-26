@@ -8,7 +8,7 @@ export default function AdminClient({admin,stats,upstreams:initialUpstreams,anno
  async function api(url:string,method="GET",body?:any){const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw new Error(d.error||"操作失败");return d}
  async function loadMembers(){const d=await api("/api/admin/members");setMembers(d.members)}
  async function action(fn:()=>Promise<any>){try{await fn();setNotice("操作成功");setTimeout(()=>setNotice(""),2000)}catch(e:any){setNotice(e.message)}}
- function changeTab(t:string){setTab(t);if(t==="会员管理")loadMembers().catch((e:any)=>{setNotice(e.message);setTimeout(()=>setNotice(""),2000)})}
+ function changeTab(t:string){setTab(t);if(t==="会员管理")action(loadMembers)}
  async function logout(){await fetch("/api/auth/logout",{method:"POST"});location.href="/login"}
  const visibleMembers=members.filter(m=>m.username.includes(query)||m.displayName.includes(query));
  return <main className="admin-shell"><aside className="sidebar"><nav>{nav.map(([label,Icon]:any)=><button key={label as string} className={tab===label?"active":""} onClick={()=>changeTab(label as string)}><Icon size={18}/>{label as string}</button>)}</nav><div className="side-bottom">© 2025 SUBHUB</div></aside>
