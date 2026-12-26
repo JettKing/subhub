@@ -54,6 +54,36 @@ app.get('/api/admin/members', async c => { try { await requireAdmin(c); const r=
 app.post('/api/admin/members', async c => { try { await requireAdmin(c); const b=z.object({username:z.string().min(3),password:z.string().min(8),displayName:z.string().min(1)}).parse(await c.req.json()); const uid=id(); await c.env.DB.prepare('INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)').bind(uid,b.username,await passwordHash(b.password),b.displayName,'MEMBER').run(); return json(c,{id:uid}); } catch { return json(c,{error:'创建失败，请检查用户名是否重复及密码长度'},400); } });
 app.patch('/api/admin/members/:id', async c => { try { await requireAdmin(c); const b=z.object({days:z.number().int().min(1).max(3650),vip:z.boolean().optional()}).parse(await c.req.json()); const u:any=await c.env.DB.prepare('SELECT expires_at FROM users WHERE id=?').bind(c.req.param('id')).first(); if(!u) return json(c,{error:'会员不存在'},404); const base=u.expires_at && new Date(u.expires_at)>new Date()?new Date(u.expires_at):new Date(); const expiresAt=new Date(base.getTime()+b.days*86400000).toISOString(); await c.env.DB.prepare('UPDATE users SET expires_at=?,vip=?,updated_at=? WHERE id=?').bind(expiresAt,b.vip===false?0:1,now(),c.req.param('id')).run(); return json(c,{ok:true,expiresAt}); } catch { return json(c,{error:'续期失败'},400); } });
 app.post('/api/admin/upstreams', async c => { try { await requireAdmin(c); const b=z.object({name:z.string().min(1),endpoint:z.string().url()}).parse(await c.req.json()); const uid=id(); await c.env.DB.prepare('INSERT INTO upstreams(id,name,endpoint) VALUES(?,?,?)').bind(uid,b.name,b.endpoint).run(); return json(c,{id:uid,...b,status:'正常'}); } catch { return json(c,{error:'添加上游失败'},400); } });
+app.patch('/api/admin/upstreams/:id', async c => {
+  try {
+    await requireAdmin(c);
+    const parsed = z.object({ name: z.string().trim().min(1).max(100), endpoint: z.string().url() }).safeParse(await c.req.json());
+    if (!parsed.success) return json(c, { error: '名称或 API 地址无效' }, 400);
+    const endpointUrl = new URL(parsed.data.endpoint);
+    if (endpointUrl.protocol !== 'http:' && endpointUrl.protocol !== 'https:') return json(c, { error: 'API 地址必须以 http:// 或 https:// 开头' }, 400);
+    const existing: any = await c.env.DB.prepare('SELECT id,status FROM upstreams WHERE id=?').bind(c.req.param('id')).first();
+    if (!existing) return json(c, { error: '上游不存在' }, 404);
+    await c.env.DB.prepare('UPDATE upstreams SET name=?,endpoint=? WHERE id=?').bind(parsed.data.name, parsed.data.endpoint, c.req.param('id')).run();
+    return json(c, { id: existing.id, ...parsed.data, status: existing.status });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'UNAUTHORIZED') return json(c, { error: '请先登录' }, 401);
+    if (error instanceof Error && error.message === 'FORBIDDEN') return json(c, { error: '无权限' }, 403);
+    return json(c, { error: '更新上游失败' }, 400);
+  }
+});
+app.delete('/api/admin/upstreams/:id', async c => {
+  try {
+    await requireAdmin(c);
+    const existing = await c.env.DB.prepare('SELECT id FROM upstreams WHERE id=?').bind(c.req.param('id')).first();
+    if (!existing) return json(c, { error: '上游不存在' }, 404);
+    await c.env.DB.prepare('DELETE FROM upstreams WHERE id=?').bind(c.req.param('id')).run();
+    return json(c, { ok: true });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'UNAUTHORIZED') return json(c, { error: '请先登录' }, 401);
+    if (error instanceof Error && error.message === 'FORBIDDEN') return json(c, { error: '无权限' }, 403);
+    return json(c, { error: '删除上游失败' }, 400);
+  }
+});
 app.post('/api/admin/announcements', async c => { try { await requireAdmin(c); const b=z.object({title:z.string().min(1),content:z.string().min(1)}).parse(await c.req.json()); const aid=id(); await c.env.DB.prepare('INSERT INTO announcements(id,title,content) VALUES(?,?,?)').bind(aid,b.title,b.content).run(); return json(c,{id:aid,...b,published:true}); } catch { return json(c,{error:'发布失败'},400); } });
 app.get('/api/member/data', async c => { try { const u:any=await requireUser(c); const [subs,ann]=await Promise.all([c.env.DB.prepare('SELECT id,protocol,token FROM subscriptions WHERE user_id=? AND enabled=1 ORDER BY created_at').bind(u.id).all(),c.env.DB.prepare('SELECT id,title,content FROM announcements WHERE published=1 ORDER BY created_at DESC LIMIT 3').all()]); return json(c,{user:u,subscriptions:subs.results,announcements:ann.results}); } catch { return json(c,{error:'未登录'},401); } });
 app.patch('/api/member/profile', async c => { try { const u:any=await requireUser(c); const {displayName}=z.object({displayName:z.string().min(1).max(30)}).parse(await c.req.json()); await c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(displayName,now(),u.id).run(); return json(c,{ok:true}); } catch { return json(c,{error:'更新失败'},400); } });

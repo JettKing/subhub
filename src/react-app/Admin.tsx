@@ -7,10 +7,12 @@ import {
   LayoutDashboard,
   LogOut,
   Megaphone,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
   Server,
+  Trash2,
   Users,
 } from "lucide-react";
 
@@ -46,6 +48,7 @@ export default function AdminClient({
 }) {
   const [tab, setTab] = useState("仪表盘");
   const [upstreams, setUpstreams] = useState(initialUpstreams);
+  const [upstreamCount, setUpstreamCount] = useState(stats.upstreams);
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
   const [members, setMembers] = useState<Member[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -187,7 +190,44 @@ export default function AdminClient({
 
       const created = await api("/api/admin/upstreams", "POST", { name, endpoint });
       setUpstreams((current) => [...current, created]);
+      setUpstreamCount((count) => count + 1);
       return "上游已添加";
+    });
+  }
+
+  function editUpstream(upstream: Upstream) {
+    void runAction(`edit-upstream-${upstream.id}`, async () => {
+      const nameInput = window.prompt("上游名称", upstream.name);
+      if (nameInput === null) return false;
+      const name = nameInput.trim();
+      if (!name) throw new Error("请输入上游名称");
+
+      const endpointInput = window.prompt("API 地址（需为 http 或 https 链接）", upstream.endpoint);
+      if (endpointInput === null) return false;
+      const endpoint = endpointInput.trim();
+      let parsed: URL;
+      try {
+        parsed = new URL(endpoint);
+      } catch {
+        throw new Error("请输入有效的 API 地址");
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error("API 地址必须以 http:// 或 https:// 开头");
+      }
+
+      const updated = await api(`/api/admin/upstreams/${upstream.id}`, "PATCH", { name, endpoint });
+      setUpstreams((current) => current.map((item) => item.id === upstream.id ? updated : item));
+      return "上游已更新";
+    });
+  }
+
+  function deleteUpstream(upstream: Upstream) {
+    if (!window.confirm(`确定删除上游“${upstream.name}”吗？此操作无法撤销。`)) return;
+    void runAction(`delete-upstream-${upstream.id}`, async () => {
+      await api(`/api/admin/upstreams/${upstream.id}`, "DELETE");
+      setUpstreams((current) => current.filter((item) => item.id !== upstream.id));
+      setUpstreamCount((count) => Math.max(0, count - 1));
+      return "上游已删除";
     });
   }
 
@@ -241,7 +281,7 @@ export default function AdminClient({
           {tab === "仪表盘" && <>
             <div className="stats-grid">
               <Stat icon={<Users />} label="会员总数" value={stats.members.toLocaleString()} />
-              <Stat icon={<Server />} label="上游节点" value={stats.upstreams.toLocaleString()} green />
+              <Stat icon={<Server />} label="上游节点" value={upstreamCount.toLocaleString()} green />
             </div>
             <div className="dash-grid">
               <div className="panel chart-panel">
@@ -316,12 +356,20 @@ export default function AdminClient({
             </div>
             <div className="table-scroll">
               <table>
-                <thead><tr><th>名称</th><th>接口地址</th><th>状态</th></tr></thead>
+                <thead><tr><th>名称</th><th>接口地址</th><th>状态</th><th>操作</th></tr></thead>
                 <tbody>{upstreams.map((upstream) => (
                   <tr key={upstream.id}>
                     <td>{upstream.name}</td>
                     <td>{upstream.endpoint}</td>
                     <td><span className="status-ok">{upstream.status}</span></td>
+                    <td className="upstream-actions">
+                      <button className="text-btn" disabled={isBusy} onClick={() => editUpstream(upstream)}>
+                        <Pencil size={14} />编辑
+                      </button>
+                      <button className="text-btn danger" disabled={isBusy} onClick={() => deleteUpstream(upstream)}>
+                        <Trash2 size={14} />删除
+                      </button>
+                    </td>
                   </tr>
                 ))}</tbody>
               </table>

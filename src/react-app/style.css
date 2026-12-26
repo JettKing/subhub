@@ -88,5 +88,6 @@ table{width:100%;min-width:600px;border-collapse:separate;border-spacing:0;font-
 
 @media(min-width:1200px){.admin-header,.admin-content{width:min(100%,1104px)}}
 
+.upstream-actions .text-btn{display:inline-flex;align-items:center;gap:4px;padding:5px 7px}.text-btn.danger{color:#bd3f56;background:rgba(255,235,239,.62)}
 /* Admin action feedback */
 .toast{display:flex;align-items:center;gap:9px}.toast svg{flex:none}.toast.success{background:rgba(30,92,74,.93)}.toast.error{background:rgba(148,48,58,.94)}.primary-small:disabled,.text-btn:disabled{opacity:.62;cursor:wait;filter:saturate(.72)}
