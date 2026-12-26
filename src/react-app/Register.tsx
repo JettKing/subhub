@@ -41,6 +41,6 @@ export default function Register() {
       {error&&<p className="error" role="alert">{error}</p>}
       <button className="gradient-btn" disabled={busy}>{busy?<LoaderCircle className="spin"/>:"创建账号"}</button>
     </>}
-    <Link className="auth-secondary-btn" to="/login">已有账号？返回登录</Link>
+    <Link className="gradient-btn register-link" to="/login">已有账号？返回登录</Link>
   </form></main>;
 }
