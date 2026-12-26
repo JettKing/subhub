@@ -6,7 +6,8 @@ import { Layers3, LogOut, Crown, RefreshCw, LockKeyhole, Copy, Headphones, Penci
 type User={id:string;username:string;displayName:string;vip:boolean;expiresAt:string|null;trafficLimitGb:number;trafficUsedGb:number};
 type Sub={id:string;protocol:string;token:string};
 const subTargets:Record<string,string>={"V2ray":"mixed","Clash":"clash","Sing-box":"singbox","Shadowrocket":"mixed","Quantumult X":"quanx"};
-function subscriptionUrl(protocol:string,token:string){const target=subTargets[protocol]||"mixed";return `${location.origin}/api/sub/${encodeURIComponent(token)}?target=${encodeURIComponent(target)}`}
+const subExtensions:Record<string,string>={"V2ray":"txt","Clash":"yaml","Sing-box":"json","Shadowrocket":"txt","Quantumult X":"conf"};
+function subscriptionUrl(protocol:string,token:string){const target=subTargets[protocol]||"mixed",extension=subExtensions[protocol]||"txt";return `${location.origin}/api/sub/${encodeURIComponent(token)}.${extension}?target=${encodeURIComponent(target)}`}
 export default function MemberClient({user,subscriptions,announcements}:{user:User;subscriptions:Sub[];announcements:{id:string;title:string;content:string}[]}) {
  const [qr,setQr]=useState<string|null>(null),[notice,setNotice]=useState(""),[editing,setEditing]=useState(false),[name,setName]=useState(user.displayName);
  async function copy(protocol:string,token:string){await navigator.clipboard.writeText(subscriptionUrl(protocol,token));setNotice("订阅链接已复制");setTimeout(()=>setNotice(""),2200)}
