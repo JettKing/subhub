@@ -7,7 +7,7 @@ export default function AdminClient({admin,stats,upstreams:initialUpstreams,anno
  const [tab,setTab]=useState("仪表盘"),[ups,setUps]=useState(initialUpstreams),[members,setMembers]=useState<any[]>([]),[notice,setNotice]=useState(""),[query,setQuery]=useState("");
  async function api(url:string,method="GET",body?:any){const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw new Error(d.error||"操作失败");return d}
  async function loadMembers(){const d=await api("/api/admin/members");setMembers(d.members)}
- async function action(fn:()=>Promise<any>,showSuccess=true){try{await fn();if(showSuccess){setNotice("操作成功");setTimeout(()=>setNotice(""),2000)}}catch(e:any){setNotice(e.message)}}
+ async function action(fn:()=>Promise<any>,showNotice=true){try{await fn();if(showNotice){setNotice("操作成功");setTimeout(()=>setNotice(""),2000)}}catch(e:any){if(showNotice)setNotice(e.message)}}
  function changeTab(t:string){setTab(t);if(t==="会员管理")loadMembers().catch((e:any)=>{setNotice(e.message);setTimeout(()=>setNotice(""),2000)})}
  async function logout(){await fetch("/api/auth/logout",{method:"POST"});location.href="/login"}
  const visibleMembers=members.filter(m=>m.username.includes(query)||m.displayName.includes(query));
