@@ -18,7 +18,7 @@ export default function MemberClient({user,subscriptions,announcements}:{user:Us
  const [qr,setQr]=useState<string|null>(null),[notice,setNotice]=useState(""),[editing,setEditing]=useState(false),[name,setName]=useState(user.displayName);
  async function copy(protocol:string,token:string){await navigator.clipboard.writeText(subscriptionUrl(protocol,token));setNotice("订阅链接已复制");setTimeout(()=>setNotice(""),2200)}
  async function showQr(protocol:string,token:string){setQr(await QRCode.toDataURL(subscriptionUrl(protocol,token),{width:220,margin:1}));}
- async function logout(){await fetch("/api/auth/logout",{method:"POST"});location.href="/login"}
+ async function logout(){await fetch("/api/auth/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({role:"MEMBER"})});location.href="/"}
  async function rename(){const r=await fetch("/api/member/profile",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({displayName:name})});if(r.ok)setEditing(false);else setNotice("修改失败")}
  async function reset(){if(!confirm("确定重置所有订阅链接？旧链接将失效。"))return;const r=await fetch("/api/member/reset",{method:"POST"});if(r.ok)location.reload();else setNotice("重置失败")}
  const days=user.expiresAt?Math.max(0,Math.ceil((new Date(user.expiresAt).getTime()-Date.now())/86400000)):0;

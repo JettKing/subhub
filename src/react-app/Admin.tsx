@@ -128,8 +128,8 @@ export default function AdminClient({
 
   async function logout() {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      location.href = "/login";
+      await fetch("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: "ADMIN" }) });
+      location.href = "/";
     } catch {
       notify("退出失败，请检查网络后重试", "error");
     }

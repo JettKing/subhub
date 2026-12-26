@@ -63,14 +63,26 @@ async function passwordVerify(password: string, stored: string) {
   const [salt, expected] = stored.split(':'); if (!salt || !expected) return false;
   const actual = await passwordHash(password, salt); return actual === stored;
 }
-async function currentUser(c: any) {
-  const token = getCookie(c, 'subhub_session'); if (!token) return null;
-  try { const payload = await verify(token, c.env.AUTH_SECRET, 'HS256'); if (!payload.sub) return null;
+async function userFromSession(c: any, cookieName: string) {
+  const token = getCookie(c, cookieName); if (!token) return null;
+  try {
+    const payload = await verify(token, c.env.AUTH_SECRET, 'HS256');
+    if (!payload.sub) return null;
     return await c.env.DB.prepare('SELECT id, username, display_name AS displayName, role, vip, expires_at AS expiresAt, traffic_limit_gb AS trafficLimitGb, traffic_used_gb AS trafficUsedGb FROM users WHERE id=?').bind(payload.sub).first();
   } catch { return null; }
 }
-async function requireUser(c: any) { const u = await currentUser(c); if (!u) throw new Error('UNAUTHORIZED'); return u; }
-async function requireAdmin(c: any) { const u: any = await requireUser(c); if (u.role !== 'ADMIN') throw new Error('FORBIDDEN'); return u; }
+async function currentUser(c: any, role?: 'ADMIN' | 'MEMBER') {
+  const cookies = role === 'ADMIN' ? ['subhub_admin_session', 'subhub_session']
+    : role === 'MEMBER' ? ['subhub_member_session', 'subhub_session']
+      : ['subhub_admin_session', 'subhub_member_session', 'subhub_session'];
+  for (const cookieName of cookies) {
+    const user: any = await userFromSession(c, cookieName);
+    if (user && (!role || user.role === role)) return user;
+  }
+  return null;
+}
+async function requireUser(c: any) { const u = await currentUser(c, 'MEMBER'); if (!u) throw new Error('UNAUTHORIZED'); return u; }
+async function requireAdmin(c: any) { const u: any = await currentUser(c, 'ADMIN'); if (!u) throw new Error('UNAUTHORIZED'); return u; }
 app.use('/api/*', async (c, next) => { c.header('Cache-Control', 'no-store'); await next(); });
 app.get('/api/health', c => json(c, { ok: true, service: 'subhub-workers', time: now() }));
 app.post('/api/auth/login', async c => {
@@ -79,7 +91,8 @@ app.post('/api/auth/login', async c => {
   const user: any = await c.env.DB.prepare('SELECT id,username,password_hash,role FROM users WHERE username=?').bind(parsed.data.username).first();
   if (!user || !(await passwordVerify(parsed.data.password, user.password_hash))) return json(c, { error: '用户名或密码错误' }, 401);
   const token = await sign({ sub: user.id, role: user.role, exp: Math.floor(Date.now()/1000) + 604800 }, c.env.AUTH_SECRET);
-  setCookie(c, 'subhub_session', token, { ...cookieOptions, secure: new URL(c.req.url).protocol === 'https:' }); return json(c, { role: user.role });
+  const cookieName = user.role === 'ADMIN' ? 'subhub_admin_session' : 'subhub_member_session';
+  setCookie(c, cookieName, token, { ...cookieOptions, secure: new URL(c.req.url).protocol === 'https:' }); return json(c, { role: user.role });
 });
 app.get('/api/auth/registration', async c => json(c, { enabled: await registrationEnabled(c.env.DB) }));
 app.post('/api/auth/register', async c => {
@@ -121,10 +134,25 @@ app.post('/api/auth/register', async c => {
     return json(c, { error: '注册失败，用户名可能已被使用' }, 400);
   }
   const token = await sign({ sub: uid, role: 'MEMBER', exp: Math.floor(Date.now()/1000) + 604800 }, c.env.AUTH_SECRET);
-  setCookie(c, 'subhub_session', token, { ...cookieOptions, secure: new URL(c.req.url).protocol === 'https:' });
+  setCookie(c, 'subhub_member_session', token, { ...cookieOptions, secure: new URL(c.req.url).protocol === 'https:' });
   return json(c, { ok: true, role: 'MEMBER' }, 201);
 });
-app.post('/api/auth/logout', c => { deleteCookie(c, 'subhub_session', { path: '/' }); return json(c, { ok: true }); });
+app.post('/api/auth/logout', async c => {
+  const parsed = z.object({ role: z.enum(['ADMIN', 'MEMBER']) }).safeParse(await c.req.json().catch(() => null));
+  const secure = new URL(c.req.url).protocol === 'https:';
+  const options = { path: '/', secure };
+  if (!parsed.success) {
+    deleteCookie(c, 'subhub_admin_session', options);
+    deleteCookie(c, 'subhub_member_session', options);
+    deleteCookie(c, 'subhub_session', options);
+    return json(c, { ok: true });
+  }
+  const role = parsed.data.role;
+  deleteCookie(c, role === 'ADMIN' ? 'subhub_admin_session' : 'subhub_member_session', options);
+  const legacyUser: any = await userFromSession(c, 'subhub_session');
+  if (legacyUser?.role === role) deleteCookie(c, 'subhub_session', options);
+  return json(c, { ok: true });
+});
 app.get('/api/auth/me', async c => { const u = await currentUser(c); return u ? json(c, { user: u }) : json(c, { user: null }, 401); });
 app.get('/api/admin/overview', async c => { try { const a: any = await requireAdmin(c);
   const [members, upstreams, announcements] = await Promise.all([
