@@ -9,6 +9,8 @@ type AssetFetcher = { fetch(request: Request): Promise<Response> };
 type Env = { Bindings: { DB: D1Database; ASSETS: AssetFetcher; AUTH_SECRET: string } };
 const app = new Hono<Env>();
 const id = () => crypto.randomUUID();
+const subscriptionProtocols = ['V2ray', 'Clash', 'Sing-box', 'Shadowrocket', 'Quantumult X'];
+const newSubscriptionToken = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
 const json = (c: any, data: unknown, status = 200) => c.json(data, status);
 const now = () => new Date().toISOString();
 function isPublicHttpsEndpoint(value: string) {
@@ -68,7 +70,21 @@ app.get('/api/admin/overview', async c => { try { const a: any = await requireAd
   return json(c, { admin:a.displayName, stats:{members:(members as any)?.n||0,upstreams:upstreams.results.length}, upstreams:upstreams.results, announcements:announcements.results });
  } catch { return json(c,{error:'无权限' },403); } });
 app.get('/api/admin/members', async c => { try { await requireAdmin(c); const r=await c.env.DB.prepare("SELECT id,username,display_name AS displayName,vip,expires_at AS expiresAt,traffic_limit_gb AS trafficLimitGb,traffic_used_gb AS trafficUsedGb FROM users WHERE role='MEMBER' ORDER BY created_at DESC").all(); return json(c,{members:r.results}); } catch { return json(c,{error:'无权限'},403); } });
-app.post('/api/admin/members', async c => { try { await requireAdmin(c); const b=z.object({username:z.string().min(3),password:z.string().min(8),displayName:z.string().min(1)}).parse(await c.req.json()); const uid=id(); await c.env.DB.prepare('INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)').bind(uid,b.username,await passwordHash(b.password),b.displayName,'MEMBER').run(); return json(c,{id:uid}); } catch { return json(c,{error:'创建失败，请检查用户名是否重复及密码长度'},400); } });
+app.post('/api/admin/members', async c => {
+  try {
+    await requireAdmin(c);
+    const b = z.object({ username: z.string().min(3), password: z.string().min(8), displayName: z.string().min(1) }).parse(await c.req.json());
+    const uid = id();
+    const statements = [
+      c.env.DB.prepare('INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)').bind(uid, b.username, await passwordHash(b.password), b.displayName, 'MEMBER'),
+      ...subscriptionProtocols.map(protocol => c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) VALUES(?,?,?,?)').bind(id(), uid, protocol, newSubscriptionToken())),
+    ];
+    await c.env.DB.batch(statements);
+    return json(c, { id: uid });
+  } catch {
+    return json(c, { error: '创建失败，请检查用户名是否重复及密码长度' }, 400);
+  }
+});
 app.patch('/api/admin/members/:id', async c => { try { await requireAdmin(c); const b=z.object({days:z.number().int().min(1).max(3650),vip:z.boolean().optional()}).parse(await c.req.json()); const u:any=await c.env.DB.prepare('SELECT expires_at FROM users WHERE id=?').bind(c.req.param('id')).first(); if(!u) return json(c,{error:'会员不存在'},404); const base=u.expires_at && new Date(u.expires_at)>new Date()?new Date(u.expires_at):new Date(); const expiresAt=new Date(base.getTime()+b.days*86400000).toISOString(); await c.env.DB.prepare('UPDATE users SET expires_at=?,vip=?,updated_at=? WHERE id=?').bind(expiresAt,b.vip===false?0:1,now(),c.req.param('id')).run(); return json(c,{ok:true,expiresAt}); } catch { return json(c,{error:'续期失败'},400); } });
 app.post('/api/admin/upstreams', async c => {
   try {
@@ -114,9 +130,26 @@ app.delete('/api/admin/upstreams/:id', async c => {
   }
 });
 app.post('/api/admin/announcements', async c => { try { await requireAdmin(c); const b=z.object({title:z.string().min(1),content:z.string().min(1)}).parse(await c.req.json()); const aid=id(); await c.env.DB.prepare('INSERT INTO announcements(id,title,content) VALUES(?,?,?)').bind(aid,b.title,b.content).run(); return json(c,{id:aid,...b,published:true}); } catch { return json(c,{error:'发布失败'},400); } });
-app.get('/api/member/data', async c => { try { const u:any=await requireUser(c); const [subs,ann]=await Promise.all([c.env.DB.prepare('SELECT id,protocol,token FROM subscriptions WHERE user_id=? AND enabled=1 ORDER BY created_at').bind(u.id).all(),c.env.DB.prepare('SELECT id,title,content FROM announcements WHERE published=1 ORDER BY created_at DESC LIMIT 3').all()]); return json(c,{user:u,subscriptions:subs.results,announcements:ann.results}); } catch { return json(c,{error:'未登录'},401); } });
+app.get('/api/member/data', async c => {
+  try {
+    const u: any = await requireUser(c);
+    const existing: any = await c.env.DB.prepare('SELECT protocol FROM subscriptions WHERE user_id=?').bind(u.id).all();
+    const present = new Set(existing.results.map((row: any) => row.protocol));
+    const missing = subscriptionProtocols.filter(protocol => !present.has(protocol));
+    if (missing.length) {
+      await c.env.DB.batch(missing.map(protocol => c.env.DB.prepare('INSERT OR IGNORE INTO subscriptions(id,user_id,protocol,token) VALUES(?,?,?,?)').bind(id(), u.id, protocol, newSubscriptionToken())));
+    }
+    const [subs, ann] = await Promise.all([
+      c.env.DB.prepare('SELECT id,protocol,token FROM subscriptions WHERE user_id=? AND enabled=1 ORDER BY created_at').bind(u.id).all(),
+      c.env.DB.prepare('SELECT id,title,content FROM announcements WHERE published=1 ORDER BY created_at DESC LIMIT 3').all(),
+    ]);
+    return json(c, { user: u, subscriptions: subs.results, announcements: ann.results });
+  } catch {
+    return json(c, { error: '未登录' }, 401);
+  }
+});
 app.patch('/api/member/profile', async c => { try { const u:any=await requireUser(c); const {displayName}=z.object({displayName:z.string().min(1).max(30)}).parse(await c.req.json()); await c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(displayName,now(),u.id).run(); return json(c,{ok:true}); } catch { return json(c,{error:'更新失败'},400); } });
-app.post('/api/member/reset', async c => { try { const u:any=await requireUser(c); const protocols=['V2ray','Clash','Sing-box','Shadowrocket','Quantumult X']; const stmts=[c.env.DB.prepare('DELETE FROM subscriptions WHERE user_id=?').bind(u.id),...protocols.map(p=>c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) VALUES(?,?,?,?)').bind(id(),u.id,p,Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('')))]; await c.env.DB.batch(stmts); return json(c,{ok:true}); } catch { return json(c,{error:'重置失败'},400); } });
+app.post('/api/member/reset', async c => { try { const u:any=await requireUser(c); const stmts=[c.env.DB.prepare('DELETE FROM subscriptions WHERE user_id=?').bind(u.id),...subscriptionProtocols.map(protocol=>c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) VALUES(?,?,?,?)').bind(id(),u.id,protocol,newSubscriptionToken()))]; await c.env.DB.batch(stmts); return json(c,{ok:true}); } catch { return json(c,{error:'重置失败'},400); } });
 app.get('/api/sub/:token', async c => {
   const subscription: any = await c.env.DB.prepare('SELECT s.enabled,u.vip,u.expires_at AS expiresAt FROM subscriptions s JOIN users u ON u.id=s.user_id WHERE s.token=?').bind(c.req.param('token')).first();
   if (!subscription || !subscription.enabled || !subscription.vip || (subscription.expiresAt && new Date(subscription.expiresAt) < new Date())) return c.text('Subscription unavailable', 404);
