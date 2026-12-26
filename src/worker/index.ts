@@ -11,6 +11,23 @@ const app = new Hono<Env>();
 const id = () => crypto.randomUUID();
 const json = (c: any, data: unknown, status = 200) => c.json(data, status);
 const now = () => new Date().toISOString();
+function isPublicHttpsEndpoint(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password) return false;
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan')) return false;
+    const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+      const [a, b, c, d] = ipv4.slice(1).map(Number);
+      if ([a, b, c, d].some(n => n > 255) || a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return false;
+    }
+    if (host.includes(':')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 const cookieOptions = { httpOnly: true as const, secure: true, sameSite: 'Lax' as const, path: '/', maxAge: 604800 };
 
 async function passwordHash(password: string, salt: string = crypto.randomUUID()) {
@@ -53,14 +70,26 @@ app.get('/api/admin/overview', async c => { try { const a: any = await requireAd
 app.get('/api/admin/members', async c => { try { await requireAdmin(c); const r=await c.env.DB.prepare("SELECT id,username,display_name AS displayName,vip,expires_at AS expiresAt,traffic_limit_gb AS trafficLimitGb,traffic_used_gb AS trafficUsedGb FROM users WHERE role='MEMBER' ORDER BY created_at DESC").all(); return json(c,{members:r.results}); } catch { return json(c,{error:'无权限'},403); } });
 app.post('/api/admin/members', async c => { try { await requireAdmin(c); const b=z.object({username:z.string().min(3),password:z.string().min(8),displayName:z.string().min(1)}).parse(await c.req.json()); const uid=id(); await c.env.DB.prepare('INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)').bind(uid,b.username,await passwordHash(b.password),b.displayName,'MEMBER').run(); return json(c,{id:uid}); } catch { return json(c,{error:'创建失败，请检查用户名是否重复及密码长度'},400); } });
 app.patch('/api/admin/members/:id', async c => { try { await requireAdmin(c); const b=z.object({days:z.number().int().min(1).max(3650),vip:z.boolean().optional()}).parse(await c.req.json()); const u:any=await c.env.DB.prepare('SELECT expires_at FROM users WHERE id=?').bind(c.req.param('id')).first(); if(!u) return json(c,{error:'会员不存在'},404); const base=u.expires_at && new Date(u.expires_at)>new Date()?new Date(u.expires_at):new Date(); const expiresAt=new Date(base.getTime()+b.days*86400000).toISOString(); await c.env.DB.prepare('UPDATE users SET expires_at=?,vip=?,updated_at=? WHERE id=?').bind(expiresAt,b.vip===false?0:1,now(),c.req.param('id')).run(); return json(c,{ok:true,expiresAt}); } catch { return json(c,{error:'续期失败'},400); } });
-app.post('/api/admin/upstreams', async c => { try { await requireAdmin(c); const b=z.object({name:z.string().min(1),endpoint:z.string().url()}).parse(await c.req.json()); const uid=id(); await c.env.DB.prepare('INSERT INTO upstreams(id,name,endpoint) VALUES(?,?,?)').bind(uid,b.name,b.endpoint).run(); return json(c,{id:uid,...b,status:'正常'}); } catch { return json(c,{error:'添加上游失败'},400); } });
+app.post('/api/admin/upstreams', async c => {
+  try {
+    await requireAdmin(c);
+    const parsed = z.object({ name: z.string().trim().min(1).max(100), endpoint: z.string().url() }).safeParse(await c.req.json());
+    if (!parsed.success || !isPublicHttpsEndpoint(parsed.data.endpoint)) return json(c, { error: '上游地址必须是有效的公网 HTTPS 地址' }, 400);
+    const uid = id();
+    await c.env.DB.prepare('INSERT INTO upstreams(id,name,endpoint) VALUES(?,?,?)').bind(uid, parsed.data.name, parsed.data.endpoint).run();
+    return json(c, { id: uid, ...parsed.data, status: '正常' });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'UNAUTHORIZED') return json(c, { error: '请先登录' }, 401);
+    if (error instanceof Error && error.message === 'FORBIDDEN') return json(c, { error: '无权限' }, 403);
+    return json(c, { error: '添加上游失败' }, 400);
+  }
+});
 app.patch('/api/admin/upstreams/:id', async c => {
   try {
     await requireAdmin(c);
     const parsed = z.object({ name: z.string().trim().min(1).max(100), endpoint: z.string().url() }).safeParse(await c.req.json());
     if (!parsed.success) return json(c, { error: '名称或 API 地址无效' }, 400);
-    const endpointUrl = new URL(parsed.data.endpoint);
-    if (endpointUrl.protocol !== 'http:' && endpointUrl.protocol !== 'https:') return json(c, { error: 'API 地址必须以 http:// 或 https:// 开头' }, 400);
+    if (!isPublicHttpsEndpoint(parsed.data.endpoint)) return json(c, { error: '上游地址必须是有效的公网 HTTPS 地址' }, 400);
     const existing: any = await c.env.DB.prepare('SELECT id,status FROM upstreams WHERE id=?').bind(c.req.param('id')).first();
     if (!existing) return json(c, { error: '上游不存在' }, 404);
     await c.env.DB.prepare('UPDATE upstreams SET name=?,endpoint=? WHERE id=?').bind(parsed.data.name, parsed.data.endpoint, c.req.param('id')).run();
@@ -88,7 +117,45 @@ app.post('/api/admin/announcements', async c => { try { await requireAdmin(c); c
 app.get('/api/member/data', async c => { try { const u:any=await requireUser(c); const [subs,ann]=await Promise.all([c.env.DB.prepare('SELECT id,protocol,token FROM subscriptions WHERE user_id=? AND enabled=1 ORDER BY created_at').bind(u.id).all(),c.env.DB.prepare('SELECT id,title,content FROM announcements WHERE published=1 ORDER BY created_at DESC LIMIT 3').all()]); return json(c,{user:u,subscriptions:subs.results,announcements:ann.results}); } catch { return json(c,{error:'未登录'},401); } });
 app.patch('/api/member/profile', async c => { try { const u:any=await requireUser(c); const {displayName}=z.object({displayName:z.string().min(1).max(30)}).parse(await c.req.json()); await c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(displayName,now(),u.id).run(); return json(c,{ok:true}); } catch { return json(c,{error:'更新失败'},400); } });
 app.post('/api/member/reset', async c => { try { const u:any=await requireUser(c); const protocols=['V2ray','Clash','Sing-box','Shadowrocket','Quantumult X']; const stmts=[c.env.DB.prepare('DELETE FROM subscriptions WHERE user_id=?').bind(u.id),...protocols.map(p=>c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) VALUES(?,?,?,?)').bind(id(),u.id,p,Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('')))]; await c.env.DB.batch(stmts); return json(c,{ok:true}); } catch { return json(c,{error:'重置失败'},400); } });
-app.get('/api/sub/:token', async c => { const r:any=await c.env.DB.prepare('SELECT s.protocol,s.enabled,u.display_name AS displayName,u.vip,u.expires_at AS expiresAt FROM subscriptions s JOIN users u ON u.id=s.user_id WHERE s.token=?').bind(c.req.param('token')).first(); if(!r||!r.enabled||!r.vip||(r.expiresAt&&new Date(r.expiresAt)<new Date())) return c.text('Subscription unavailable',404); const payload=btoa(`# SUBHUB ${r.protocol}\n# User: ${r.displayName}\n# Subscription profile placeholder\n`); return c.text(payload,200,{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':`inline; filename="${String(r.protocol).toLowerCase()}-subscription.txt"`}); });
+app.get('/api/sub/:token', async c => {
+  const subscription: any = await c.env.DB.prepare('SELECT s.enabled,u.vip,u.expires_at AS expiresAt FROM subscriptions s JOIN users u ON u.id=s.user_id WHERE s.token=?').bind(c.req.param('token')).first();
+  if (!subscription || !subscription.enabled || !subscription.vip || (subscription.expiresAt && new Date(subscription.expiresAt) < new Date())) return c.text('Subscription unavailable', 404);
+
+  const upstream: any = await c.env.DB.prepare("SELECT endpoint FROM upstreams WHERE status='正常' ORDER BY created_at ASC, id ASC LIMIT 1").first();
+  if (!upstream) return c.text('No subscription upstream is configured', 503);
+  if (!isPublicHttpsEndpoint(upstream.endpoint)) return c.text('Configured upstream must use public HTTPS', 502);
+
+  const target = new URL(upstream.endpoint);
+  const clientUrl = new URL(c.req.url);
+  for (const key of ['target', 'b64', 'base64', 'clash', 'sb', 'singbox', 'surge', 'quanx', 'loon']) {
+    const value = clientUrl.searchParams.get(key);
+    if (value !== null) target.searchParams.set(key, value);
+  }
+  const requestHeaders = new Headers();
+  for (const name of ['user-agent', 'accept', 'subconverter-request', 'subconverter-version']) {
+    const value = c.req.header(name);
+    if (value) requestHeaders.set(name, value);
+  }
+
+  try {
+    const response = await fetch(target.toString(), { headers: requestHeaders, signal: AbortSignal.timeout(12000) });
+    if (!response.ok || (response.url && new URL(response.url).protocol !== 'https:')) return c.text('Upstream subscription is unavailable', 502);
+    const length = Number(response.headers.get('content-length') || 0);
+    if (length > 2 * 1024 * 1024) return c.text('Upstream subscription response is too large', 502);
+    const headers = new Headers({
+      'Content-Type': response.headers.get('content-type') || 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    for (const name of ['profile-update-interval', 'subscription-userinfo', 'content-disposition']) {
+      const value = response.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    return new Response(response.body, { status: 200, headers });
+  } catch {
+    return c.text('Upstream subscription is unavailable', 502);
+  }
+});
 app.notFound(c => c.env.ASSETS.fetch(c.req.raw));
 app.onError((err,c)=>{ console.error(err); return json(c,{error:'服务器内部错误'},500); });
 export default app;

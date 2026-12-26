@@ -175,7 +175,7 @@ export default function AdminClient({
       const name = nameInput.trim();
       if (!name) throw new Error("请输入上游名称");
 
-      const endpointInput = window.prompt("API 地址（需为 http 或 https 链接）");
+      const endpointInput = window.prompt("订阅地址（必须为 https 链接）");
       if (endpointInput === null) return false;
       const endpoint = endpointInput.trim();
       let parsed: URL;
@@ -184,8 +184,8 @@ export default function AdminClient({
       } catch {
         throw new Error("请输入有效的 API 地址");
       }
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        throw new Error("API 地址必须以 http:// 或 https:// 开头");
+      if (parsed.protocol !== "https:") {
+        throw new Error("上游地址必须以 https:// 开头");
       }
 
       const created = await api("/api/admin/upstreams", "POST", { name, endpoint });
@@ -202,7 +202,7 @@ export default function AdminClient({
       const name = nameInput.trim();
       if (!name) throw new Error("请输入上游名称");
 
-      const endpointInput = window.prompt("API 地址（需为 http 或 https 链接）", upstream.endpoint);
+      const endpointInput = window.prompt("订阅地址（必须为 https 链接）", upstream.endpoint);
       if (endpointInput === null) return false;
       const endpoint = endpointInput.trim();
       let parsed: URL;
@@ -211,8 +211,8 @@ export default function AdminClient({
       } catch {
         throw new Error("请输入有效的 API 地址");
       }
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        throw new Error("API 地址必须以 http:// 或 https:// 开头");
+      if (parsed.protocol !== "https:") {
+        throw new Error("上游地址必须以 https:// 开头");
       }
 
       const updated = await api(`/api/admin/upstreams/${upstream.id}`, "PATCH", { name, endpoint });
