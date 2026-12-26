@@ -3,9 +3,15 @@
 import { useState } from "react";
 import QRCode from "qrcode";
 import { Layers3, LogOut, Crown, RefreshCw, LockKeyhole, Copy, Headphones, Pencil, Check, X } from "lucide-react";
+import v2rayIcon from "./assets/v2ray.png";
+import clashIcon from "./assets/clash.png";
+import singboxIcon from "./assets/singbox.png";
+import shadowrocketIcon from "./assets/shadowrocket.png";
+import quantumultIcon from "./assets/quantumultx.png";
 type User={id:string;username:string;displayName:string;vip:boolean;expiresAt:string|null;trafficLimitGb:number;trafficUsedGb:number};
 type Sub={id:string;protocol:string;token:string};
 const subTargets:Record<string,string>={"V2ray":"mixed","Clash":"clash","Sing-box":"singbox","Shadowrocket":"mixed","Quantumult X":"quanx"};
+const subscriptionApps=[{name:"V2ray",icon:v2rayIcon},{name:"Clash",icon:clashIcon},{name:"Sing-box",icon:singboxIcon},{name:"Shadowrocket",icon:shadowrocketIcon},{name:"Quantumult X",icon:quantumultIcon}];
 function subscriptionUrl(protocol:string,token:string){const target=subTargets[protocol]||"mixed";return `${location.origin}/api/sub/${encodeURIComponent(token)}?target=${encodeURIComponent(target)}`}
 export default function MemberClient({user,subscriptions,announcements}:{user:User;subscriptions:Sub[];announcements:{id:string;title:string;content:string}[]}) {
  const [qr,setQr]=useState<string|null>(null),[notice,setNotice]=useState(""),[editing,setEditing]=useState(false),[name,setName]=useState(user.displayName);
@@ -18,7 +24,7 @@ export default function MemberClient({user,subscriptions,announcements}:{user:Us
  return <main className="member-page"><header className="member-top glass"><div className="brand"><Layers3/> <b>SUBHUB</b></div><button className="light-btn" onClick={logout}><LogOut size={17}/>退出登录</button></header>
  <section className="member-profile glass"><div className="avatar">✦</div><div className="profile-info"><div className="name-row">{editing?<><input value={name} onChange={e=>setName(e.target.value)}/><button className="icon-btn" onClick={rename}><Check/></button><button className="icon-btn" onClick={()=>setEditing(false)}><X/></button></>:<><h2>{user.displayName}</h2><button className="icon-btn" onClick={()=>setEditing(true)}><Pencil size={15}/></button></>}<span className="vip"><Crown size={14}/> VIP</span></div><p>剩余流量：<strong>无限制流量</strong></p><p>到期时间：{user.expiresAt?new Date(user.expiresAt).toLocaleDateString("zh-CN"):"未设置"}（剩余 {days} 天）</p></div>
  <div className="profile-actions"><button className="light-btn" onClick={reset}><RefreshCw/>重置订阅</button><button className="light-btn" onClick={()=>setNotice("请联系管理员重置密码")}><LockKeyhole/>修改密码</button></div></section>
- <section className="subscription glass"><h3>🔗 订阅链接 <small>（支持以下 5 种格式）</small></h3><div className="sub-list">{["V2ray","Clash","Sing-box","Shadowrocket","Quantumult X"].map((p,i)=>{const s=subscriptions.find(x=>x.protocol===p);return <div className="sub-row" key={p}><span className={`proto proto-${i}`}>{["V","◆","⬡","➤","QX"][i]}</span><b>{p} 订阅</b><span className="sub-spacer"/>{s?<><button className="copy-btn" onClick={()=>copy(s.protocol,s.token)}><Copy size={16}/>复制</button><button className="qr-btn" onClick={()=>showQr(s.protocol,s.token)}>▦</button></>:<span className="muted">未配置</span>}</div>})}</div>
+ <section className="subscription glass"><h3>🔗 订阅链接 <small>（支持以下 5 种格式）</small></h3><div className="sub-list">{subscriptionApps.map(({name,icon},i)=>{const s=subscriptions.find(x=>x.protocol===name);return <div className="sub-row" key={name}><span className={`proto proto-${i}`}><img src={icon} alt={`${name} App 图标`}/></span><b>{name} 订阅</b><span className="sub-spacer"/>{s?<><button className="copy-btn" onClick={()=>copy(s.protocol,s.token)}><Copy size={16}/>复制</button><button className="qr-btn" onClick={()=>showQr(s.protocol,s.token)}>▦</button></>:<span className="muted">未配置</span>}</div>})}</div>
  <div className="support"><Headphones/>如有问题，请联系管理员</div></section>
  {announcements.length>0&&<section className="glass announcements"><h3>系统公告</h3>{announcements.map(a=><div key={a.id}><b>{a.title}</b><p>{a.content}</p></div>)}</section>}
  {notice&&<div className="toast">{notice}</div>}{qr&&<div className="modal-backdrop" onClick={()=>setQr(null)}><div className="qr-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setQr(null)}>×</button><h3>扫描订阅二维码</h3><img src={qr}/></div></div>}
