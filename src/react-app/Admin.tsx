@@ -1,23 +1,375 @@
 "use client";
-import { useState } from "react";
-import { Layers3, LayoutDashboard, Users, Server, Megaphone, LogOut, Plus, Search, RefreshCw } from "lucide-react";
-const nav=[ ["仪表盘",LayoutDashboard], ["会员管理",Users], ["上游管理",Server], ["公告管理",Megaphone] ];
-type Up={id:string;name:string;endpoint:string;status:string};
-export default function AdminClient({admin,stats,upstreams:initialUpstreams,announcements:initialAnnouncements}:{admin:string;stats:{members:number;upstreams:number};upstreams:Up[];announcements:{id:string;title:string;content:string;published:boolean}[]}) {
- const [tab,setTab]=useState("仪表盘"),[ups,setUps]=useState(initialUpstreams),[members,setMembers]=useState<any[]>([]),[notice,setNotice]=useState(""),[query,setQuery]=useState("");
- async function api(url:string,method="GET",body?:any){const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw new Error(d.error||"操作失败");return d}
- async function loadMembers(){const d=await api("/api/admin/members");setMembers(d.members)}
- async function action(fn:()=>Promise<any>){try{await fn();setNotice("操作成功");setTimeout(()=>setNotice(""),2000)}catch(e:any){setNotice(e.message)}}
- function changeTab(t:string){setTab(t);if(t==="会员管理")action(loadMembers)}
- async function logout(){await fetch("/api/auth/logout",{method:"POST"});location.href="/login"}
- const visibleMembers=members.filter(m=>m.username.includes(query)||m.displayName.includes(query));
- return <main className="admin-shell"><aside className="sidebar"><nav>{nav.map(([label,Icon]:any)=><button key={label as string} className={tab===label?"active":""} onClick={()=>changeTab(label as string)}><Icon size={18}/>{label as string}</button>)}</nav><div className="side-bottom">© 2025 SUBHUB</div></aside>
- <section className="admin-main"><header className="admin-header"><div className="brand"><Layers3/><b>SUBHUB</b></div><button className="light-btn" onClick={logout}><LogOut size={17}/>退出登录</button></header>
- <div className="admin-content"><div className="page-heading"><div><h1>{tab}</h1><p>欢迎回来，{admin}</p></div><span className="date-label">{new Date().toLocaleDateString("zh-CN")}</span></div>
- {tab==="仪表盘"&&<><div className="stats-grid"><Stat icon={<Users/>} label="会员总数" value={stats.members.toLocaleString()}/><Stat icon={<Server/>} label="上游节点" value={stats.upstreams.toLocaleString()} green/></div><div className="dash-grid"><div className="panel chart-panel"><div className="panel-title"><h3>SUBHUB 管理后台</h3></div><p className="muted">在此管理会员账户、上游节点和系统公告。</p></div><div className="panel quick-panel"><h3>快捷操作</h3>{[["会员管理",Users],["上游管理",Server],["公告管理",Megaphone]].map(([label,Icon]:any)=><button key={label} className="quick-btn" onClick={()=>changeTab(label)}><Icon size={16}/>{label}</button>)}</div></div></>}
- {tab==="会员管理"&&<div className="panel"><div className="panel-title"><h3>会员列表</h3><button className="primary-small" onClick={()=>action(loadMembers)}><RefreshCw size={14}/>刷新</button></div><div className="toolbar"><div className="search"><Search/><input placeholder="搜索用户名或昵称" value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="primary-small" onClick={()=>action(async()=>{const username=prompt("会员用户名");const password=prompt("初始密码");if(username&&password)await api("/api/admin/members","POST",{username,password,displayName:username})})}><Plus/>添加会员</button></div><div className="table-scroll"><table><thead><tr><th>用户名</th><th>昵称</th><th>会员状态</th><th>到期时间</th><th>操作</th></tr></thead><tbody>{visibleMembers.map(m=><tr key={m.id}><td>{m.username}</td><td>{m.displayName}</td><td>{m.vip?"VIP":"普通"}</td><td>{m.expiresAt?new Date(m.expiresAt).toLocaleDateString():"—"}</td><td><button className="text-btn" onClick={()=>action(async()=>{const days=prompt("延长会员天数","30");if(days)await api(`/api/admin/members/${m.id}`,"PATCH",{days:Number(days),vip:true});await loadMembers()})}>续期</button></td></tr>)}</tbody></table></div></div>}
- {tab==="上游管理"&&<div className="panel"><div className="panel-title"><h3>上游节点</h3><button className="primary-small" onClick={()=>action(async()=>{const name=prompt("上游名称"),endpoint=prompt("API 地址");if(name&&endpoint){const u=await api("/api/admin/upstreams","POST",{name,endpoint});setUps([...ups,u])}})}><Plus/>添加上游</button></div><div className="table-scroll"><table><thead><tr><th>名称</th><th>接口地址</th><th>状态</th></tr></thead><tbody>{ups.map(u=><tr key={u.id}><td>{u.name}</td><td>{u.endpoint}</td><td><span className="status-ok">{u.status}</span></td></tr>)}</tbody></table></div></div>}
- {tab==="公告管理"&&<div className="panel"><div className="panel-title"><h3>系统公告</h3><button className="primary-small" onClick={()=>action(async()=>{const title=prompt("公告标题"),content=prompt("公告内容");if(title&&content)await api("/api/admin/announcements","POST",{title,content})})}><Plus/>发布公告</button></div><p className="muted">公告发布后会显示在会员中心。</p>{initialAnnouncements.map(a=><div key={a.id}><b>{a.title}</b><p>{a.content}</p></div>)}</div>}
- </div></section>{notice&&<div className="toast">{notice}</div>}</main>
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Layers3,
+  LayoutDashboard,
+  LogOut,
+  Megaphone,
+  Plus,
+  RefreshCw,
+  Search,
+  Server,
+  Users,
+} from "lucide-react";
+
+const nav: [string, any][] = [
+  ["仪表盘", LayoutDashboard],
+  ["会员管理", Users],
+  ["上游管理", Server],
+  ["公告管理", Megaphone],
+];
+
+type Upstream = { id: string; name: string; endpoint: string; status: string };
+type Member = {
+  id: string;
+  username: string;
+  displayName: string;
+  vip: number;
+  expiresAt: string | null;
+};
+type Announcement = { id: string; title: string; content: string; published: boolean };
+type Notice = { message: string; kind: "success" | "error" };
+type ActionResult = false | string | void;
+
+export default function AdminClient({
+  admin,
+  stats,
+  upstreams: initialUpstreams,
+  announcements: initialAnnouncements,
+}: {
+  admin: string;
+  stats: { members: number; upstreams: number };
+  upstreams: Upstream[];
+  announcements: Announcement[];
+}) {
+  const [tab, setTab] = useState("仪表盘");
+  const [upstreams, setUpstreams] = useState(initialUpstreams);
+  const [announcements, setAnnouncements] = useState(initialAnnouncements);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [query, setQuery] = useState("");
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const noticeTimer = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+  }, []);
+
+  function notify(message: string, kind: Notice["kind"]) {
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+    setNotice({ message, kind });
+    noticeTimer.current = window.setTimeout(() => setNotice(null), 3000);
+  }
+
+  async function api(url: string, method = "GET", body?: unknown) {
+    const response = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(data?.error || `请求失败（${response.status}）`);
+    }
+    if (data === null) throw new Error("服务器返回了无效响应，请稍后重试");
+    return data;
+  }
+
+  async function loadMembers() {
+    const data = await api("/api/admin/members");
+    setMembers(data.members);
+  }
+
+  async function runAction(
+    name: string,
+    operation: () => Promise<ActionResult>,
+    defaultSuccessMessage?: string,
+  ) {
+    if (pendingAction !== null) return;
+    setPendingAction(name);
+    try {
+      const result = await operation();
+      if (result === false) return;
+      const message = typeof result === "string" ? result : defaultSuccessMessage;
+      if (message) notify(message, "success");
+    } catch (error) {
+      const message = error instanceof TypeError
+        ? "网络连接失败，请检查网络后重试"
+        : error instanceof Error
+          ? error.message
+          : "请求失败，请稍后重试";
+      notify(message, "error");
+    } finally {
+      setPendingAction(null);
+    }
+  }
+
+  function changeTab(nextTab: string) {
+    setTab(nextTab);
+    if (nextTab === "会员管理") void runAction("load-members", loadMembers);
+  }
+
+  async function logout() {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      location.href = "/login";
+    } catch {
+      notify("退出失败，请检查网络后重试", "error");
+    }
+  }
+
+  const visibleMembers = members.filter((member) =>
+    member.username.includes(query) || member.displayName.includes(query),
+  );
+  const isBusy = pendingAction !== null;
+
+  function addMember() {
+    void runAction("add-member", async () => {
+      const usernameInput = window.prompt("会员用户名（至少 3 个字符）");
+      if (usernameInput === null) return false;
+      const username = usernameInput.trim();
+      if (username.length < 3) throw new Error("用户名至少需要 3 个字符");
+
+      const password = window.prompt("初始密码（至少 8 个字符）");
+      if (password === null) return false;
+      if (password.length < 8) throw new Error("初始密码至少需要 8 个字符");
+
+      const created = await api("/api/admin/members", "POST", {
+        username,
+        password,
+        displayName: username,
+      });
+      setMembers((current) => [
+        { id: created.id, username, displayName: username, vip: 0, expiresAt: null },
+        ...current,
+      ]);
+      return "会员已添加";
+    });
+  }
+
+  function renewMember(member: Member) {
+    void runAction(`renew-${member.id}`, async () => {
+      const input = window.prompt("延长会员天数（1–3650）", "30");
+      if (input === null) return false;
+      const days = Number(input);
+      if (!Number.isInteger(days) || days < 1 || days > 3650) {
+        throw new Error("续期天数须为 1–3650 的整数");
+      }
+      const result = await api(`/api/admin/members/${member.id}`, "PATCH", { days, vip: true });
+      setMembers((current) => current.map((item) => item.id === member.id
+        ? { ...item, vip: 1, expiresAt: result.expiresAt }
+        : item));
+      return `已为 ${member.username} 续期 ${days} 天`;
+    });
+  }
+
+  function addUpstream() {
+    void runAction("add-upstream", async () => {
+      const nameInput = window.prompt("上游名称");
+      if (nameInput === null) return false;
+      const name = nameInput.trim();
+      if (!name) throw new Error("请输入上游名称");
+
+      const endpointInput = window.prompt("API 地址（需为 http 或 https 链接）");
+      if (endpointInput === null) return false;
+      const endpoint = endpointInput.trim();
+      let parsed: URL;
+      try {
+        parsed = new URL(endpoint);
+      } catch {
+        throw new Error("请输入有效的 API 地址");
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error("API 地址必须以 http:// 或 https:// 开头");
+      }
+
+      const created = await api("/api/admin/upstreams", "POST", { name, endpoint });
+      setUpstreams((current) => [...current, created]);
+      return "上游已添加";
+    });
+  }
+
+  function publishAnnouncement() {
+    void runAction("publish-announcement", async () => {
+      const titleInput = window.prompt("公告标题");
+      if (titleInput === null) return false;
+      const title = titleInput.trim();
+      if (!title) throw new Error("请输入公告标题");
+
+      const contentInput = window.prompt("公告内容");
+      if (contentInput === null) return false;
+      const content = contentInput.trim();
+      if (!content) throw new Error("请输入公告内容");
+
+      const created = await api("/api/admin/announcements", "POST", { title, content });
+      setAnnouncements((current) => [created, ...current]);
+      return "公告已发布";
+    });
+  }
+
+  return (
+    <main className="admin-shell">
+      <aside className="sidebar">
+        <nav>
+          {nav.map(([label, Icon]) => (
+            <button
+              key={label}
+              className={tab === label ? "active" : ""}
+              onClick={() => changeTab(label)}
+            >
+              <Icon size={18} />{label}
+            </button>
+          ))}
+        </nav>
+        <div className="side-bottom">© 2025 SUBHUB</div>
+      </aside>
+
+      <section className="admin-main">
+        <header className="admin-header">
+          <div className="brand"><Layers3 /><b>SUBHUB</b></div>
+          <button className="light-btn" onClick={logout}><LogOut size={17} />退出登录</button>
+        </header>
+
+        <div className="admin-content">
+          <div className="page-heading">
+            <div><h1>{tab}</h1><p>欢迎回来，{admin}</p></div>
+            <span className="date-label">{new Date().toLocaleDateString("zh-CN")}</span>
+          </div>
+
+          {tab === "仪表盘" && <>
+            <div className="stats-grid">
+              <Stat icon={<Users />} label="会员总数" value={stats.members.toLocaleString()} />
+              <Stat icon={<Server />} label="上游节点" value={stats.upstreams.toLocaleString()} green />
+            </div>
+            <div className="dash-grid">
+              <div className="panel chart-panel">
+                <div className="panel-title"><h3>SUBHUB 管理后台</h3></div>
+                <p className="muted">在此管理会员账户、上游节点和系统公告。</p>
+              </div>
+              <div className="panel quick-panel">
+                <h3>快捷操作</h3>
+                {[["会员管理", Users], ["上游管理", Server], ["公告管理", Megaphone]].map(([label, Icon]: any) => (
+                  <button key={label} className="quick-btn" onClick={() => changeTab(label)}>
+                    <Icon size={16} />{label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>}
+
+          {tab === "会员管理" && <div className="panel">
+            <div className="panel-title">
+              <h3>会员列表</h3>
+              <button
+                className="primary-small"
+                disabled={isBusy}
+                onClick={() => void runAction("load-members", loadMembers)}
+              >
+                <RefreshCw size={14} />{pendingAction === "load-members" ? "加载中…" : "刷新"}
+              </button>
+            </div>
+            <div className="toolbar">
+              <div className="search">
+                <Search />
+                <input
+                  placeholder="搜索用户名或昵称"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </div>
+              <button className="primary-small" disabled={isBusy} onClick={addMember}>
+                <Plus />{pendingAction === "add-member" ? "创建中…" : "添加会员"}
+              </button>
+            </div>
+            <div className="table-scroll">
+              <table>
+                <thead><tr><th>用户名</th><th>昵称</th><th>会员状态</th><th>到期时间</th><th>操作</th></tr></thead>
+                <tbody>{visibleMembers.map((member) => (
+                  <tr key={member.id}>
+                    <td>{member.username}</td>
+                    <td>{member.displayName}</td>
+                    <td>{member.vip ? "VIP" : "普通"}</td>
+                    <td>{member.expiresAt ? new Date(member.expiresAt).toLocaleDateString() : "—"}</td>
+                    <td>
+                      <button
+                        className="text-btn"
+                        disabled={isBusy}
+                        onClick={() => renewMember(member)}
+                      >
+                        {pendingAction === `renew-${member.id}` ? "处理中…" : "续期"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </div>}
+
+          {tab === "上游管理" && <div className="panel">
+            <div className="panel-title">
+              <h3>上游节点</h3>
+              <button className="primary-small" disabled={isBusy} onClick={addUpstream}>
+                <Plus />{pendingAction === "add-upstream" ? "添加中…" : "添加上游"}
+              </button>
+            </div>
+            <div className="table-scroll">
+              <table>
+                <thead><tr><th>名称</th><th>接口地址</th><th>状态</th></tr></thead>
+                <tbody>{upstreams.map((upstream) => (
+                  <tr key={upstream.id}>
+                    <td>{upstream.name}</td>
+                    <td>{upstream.endpoint}</td>
+                    <td><span className="status-ok">{upstream.status}</span></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </div>}
+
+          {tab === "公告管理" && <div className="panel">
+            <div className="panel-title">
+              <h3>系统公告</h3>
+              <button className="primary-small" disabled={isBusy} onClick={publishAnnouncement}>
+                <Plus />{pendingAction === "publish-announcement" ? "发布中…" : "发布公告"}
+              </button>
+            </div>
+            <p className="muted">公告发布后会显示在会员中心。</p>
+            {announcements.map((announcement) => (
+              <div key={announcement.id}>
+                <b>{announcement.title}</b><p>{announcement.content}</p>
+              </div>
+            ))}
+          </div>}
+        </div>
+      </section>
+
+      {notice && <div className={`toast ${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
+        {notice.kind === "error" ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+        <span>{notice.message}</span>
+      </div>}
+    </main>
+  );
 }
-function Stat({icon,label,value,green=false}:{icon:React.ReactNode;label:string;value:string;green?:boolean}){return <div className="stat-card"><div className="stat-icon">{icon}</div><div><p>{label}</p><strong>{value}</strong>{green&&<small className="status-ok">● 已配置</small>}</div></div>}
+
+function Stat({
+  icon,
+  label,
+  value,
+  green = false,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+  green?: boolean;
+}) {
+  return <div className="stat-card">
+    <div className="stat-icon">{icon}</div>
+    <div>
+      <p>{label}</p>
+      <strong>{value}</strong>
+      {green && <small className="status-ok">● 已配置</small>}
+    </div>
+  </div>;
+}
