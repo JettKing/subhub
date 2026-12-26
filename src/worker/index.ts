@@ -176,6 +176,33 @@ app.get('/api/admin/registration', async c => {
     return json(c, { enabled: setting?.value === '1', activeCodes: Number(codes?.n || 0) });
   } catch { return json(c, { error: '无权限' }, 403); }
 });
+app.get('/api/admin/registration/codes', async c => {
+  try {
+    await requireAdmin(c);
+  } catch { return json(c, { error: '无权限' }, 403); }
+  try {
+    const pageSize = 50;
+    const requestedPage = Number.parseInt(c.req.query('page') || '1', 10);
+    const page = Number.isFinite(requestedPage) ? Math.max(1, requestedPage) : 1;
+    const nowValue = now();
+    const total: any = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM registration_invites').first();
+    const result: any = await c.env.DB.prepare(`
+      SELECT SUBSTR(ri.code_hash, -12) AS codeTag,
+        ri.expires_at AS expiresAt, ri.created_at AS createdAt,
+        ri.used_at AS usedAt, ri.duration_days AS durationDays,
+        creator.username AS createdBy, used.username AS usedBy,
+        CASE WHEN ri.used_at IS NOT NULL THEN 'used'
+             WHEN ri.expires_at <= ? THEN 'expired'
+             ELSE 'generated' END AS status
+      FROM registration_invites ri
+      LEFT JOIN users creator ON creator.id = ri.created_by
+      LEFT JOIN users used ON used.id = ri.used_by
+      ORDER BY ri.created_at DESC, ri.code_hash DESC
+      LIMIT ? OFFSET ?
+    `).bind(nowValue, pageSize, (page - 1) * pageSize).all();
+    return json(c, { codes: result.results, total: Number(total?.n || 0), page, pageSize });
+  } catch { return json(c, { error: '读取授权码列表失败' }, 500); }
+});
 app.patch('/api/admin/registration', async c => {
   try {
     await requireAdmin(c);

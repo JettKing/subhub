@@ -34,8 +34,25 @@ type Member = {
   expiresAt: string | null;
 };
 type Announcement = { id: string; title: string; content: string; published: boolean };
+type AuthorizationCode = {
+  codeTag: string;
+  status: "generated" | "used" | "expired";
+  durationDays: number;
+  createdAt: string;
+  expiresAt: string;
+  usedAt: string | null;
+  createdBy: string | null;
+  usedBy: string | null;
+};
 type Notice = { message: string; kind: "success" | "error" };
 type ActionResult = false | string | void;
+
+function formatDateTime(value: string | null) {
+  if (!value) return "—";
+  const normalized = value.includes("T") ? value : `${value.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", { hour12: false });
+}
 
 export default function AdminClient({
   admin,
@@ -56,6 +73,9 @@ export default function AdminClient({
   const [registrationEnabled, setRegistrationEnabled] = useState(false);
   const [activeCodes, setActiveCodes] = useState(0);
   const [authorizationCode, setAuthorizationCode] = useState("");
+  const [authorizationCodes, setAuthorizationCodes] = useState<AuthorizationCode[]>([]);
+  const [codesPage, setCodesPage] = useState(1);
+  const [codesTotal, setCodesTotal] = useState(0);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState("");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
@@ -97,6 +117,13 @@ export default function AdminClient({
     setMembers(data.members);
   }
 
+  async function loadAuthorizationCodes(page = 1) {
+    const data = await api(`/api/admin/registration/codes?page=${page}`);
+    setAuthorizationCodes(data.codes);
+    setCodesPage(data.page);
+    setCodesTotal(data.total);
+  }
+
   async function runAction(
     name: string,
     operation: () => Promise<ActionResult>,
@@ -124,6 +151,10 @@ export default function AdminClient({
   function changeTab(nextTab: string) {
     setTab(nextTab);
     if (nextTab === "会员管理") void runAction("load-members", loadMembers);
+    if (nextTab === "注册设置") void runAction("load-authorization-codes", async () => {
+      await loadAuthorizationCodes(1);
+      return false;
+    });
   }
 
   async function logout() {
@@ -280,6 +311,7 @@ export default function AdminClient({
       const data = await api("/api/admin/registration/codes", "POST", { durationDays });
       setAuthorizationCode(data.code);
       setActiveCodes((count) => count + 1);
+      await loadAuthorizationCodes(1);
       return `${durationDays} 天会员授权码已生成（仅显示一次，有效期 7 天）`;
     });
   }
@@ -443,6 +475,41 @@ export default function AdminClient({
               <code>{authorizationCode}</code>
               <button className="text-btn" onClick={() => void navigator.clipboard.writeText(authorizationCode).then(() => notify("授权码已复制", "success")).catch(() => notify("复制失败，请手动复制", "error"))}>复制授权码</button>
             </div>}
+            <div className="panel-title code-list-heading">
+              <h3>授权码记录（共 {codesTotal}）</h3>
+              <button className="primary-small" disabled={isBusy} onClick={() => void runAction("load-authorization-codes", async () => {
+                await loadAuthorizationCodes(codesPage);
+                return false;
+              })}>
+                <RefreshCw size={14}/>{pendingAction === "load-authorization-codes" ? "读取中…" : "刷新列表"}
+              </button>
+            </div>
+            <p className="muted code-list-note">完整授权码只在生成时显示一次；此处使用哈希尾码作识别，无法还原完整码。</p>
+            <div className="table-scroll">
+              <table className="authorization-code-table">
+                <thead><tr><th>哈希尾码</th><th>状态</th><th>VIP 天数</th><th>生成者</th><th>生成时间</th><th>过期时间</th><th>使用时间</th><th>使用者</th></tr></thead>
+                <tbody>
+                  {authorizationCodes.map((code, index) => <tr key={`${codesPage}-${index}`}>
+                    <td><code>…{code.codeTag}</code></td>
+                    <td><span className={`code-status code-status-${code.status}`}>{code.status === "used" ? "已使用" : code.status === "expired" ? "已过期" : "已生成"}</span></td>
+                    <td>{code.durationDays} 天</td>
+                    <td>{code.createdBy || "—"}</td>
+                    <td>{formatDateTime(code.createdAt)}</td>
+                    <td>{formatDateTime(code.expiresAt)}</td>
+                    <td>{formatDateTime(code.usedAt)}</td>
+                    <td>{code.usedBy || "—"}</td>
+                  </tr>)}
+                  {authorizationCodes.length === 0 && <tr><td colSpan={8}>{pendingAction === "load-authorization-codes" ? "正在读取授权码记录…" : "暂无授权码记录"}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div className="code-pagination">
+              <span>第 {codesPage} 页 / 共 {Math.max(1, Math.ceil(codesTotal / 50))} 页</span>
+              <div>
+                <button className="text-btn" disabled={isBusy || codesPage <= 1} onClick={() => void runAction("load-authorization-codes", async () => { await loadAuthorizationCodes(codesPage - 1); return false; })}>上一页</button>
+                <button className="text-btn" disabled={isBusy || codesPage * 50 >= codesTotal} onClick={() => void runAction("load-authorization-codes", async () => { await loadAuthorizationCodes(codesPage + 1); return false; })}>下一页</button>
+              </div>
+            </div>
           </div>}
         </div>
       </section>
