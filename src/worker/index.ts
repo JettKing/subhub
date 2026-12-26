@@ -165,8 +165,7 @@ app.get('/api/member/data', async c => {
 app.patch('/api/member/profile', async c => { try { const u:any=await requireUser(c); const {displayName}=z.object({displayName:z.string().min(1).max(30)}).parse(await c.req.json()); await c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(displayName,now(),u.id).run(); return json(c,{ok:true}); } catch { return json(c,{error:'更新失败'},400); } });
 app.post('/api/member/reset', async c => { try { const u:any=await requireUser(c); const stmts=[c.env.DB.prepare('DELETE FROM subscriptions WHERE user_id=?').bind(u.id),...subscriptionProtocols.map(protocol=>c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) VALUES(?,?,?,?)').bind(id(),u.id,protocol,newSubscriptionToken()))]; await c.env.DB.batch(stmts); return json(c,{ok:true}); } catch { return json(c,{error:'重置失败'},400); } });
 app.get('/api/sub/:token', async c => {
-  const token = c.req.param('token').replace(/\.(?:yaml|yml|json|conf|txt)$/i, '');
-  const subscription: any = await c.env.DB.prepare('SELECT s.protocol,s.enabled,u.vip,u.expires_at AS expiresAt FROM subscriptions s JOIN users u ON u.id=s.user_id WHERE s.token=?').bind(token).first();
+  const subscription: any = await c.env.DB.prepare('SELECT s.protocol,s.enabled,u.vip,u.expires_at AS expiresAt FROM subscriptions s JOIN users u ON u.id=s.user_id WHERE s.token=?').bind(c.req.param('token')).first();
   if (!subscription || !subscription.enabled || !subscription.vip || (subscription.expiresAt && new Date(subscription.expiresAt) < new Date())) return c.text('Subscription unavailable', 404);
 
   const upstream: any = await c.env.DB.prepare("SELECT endpoint FROM upstreams WHERE status='正常' ORDER BY created_at ASC, id ASC LIMIT 1").first();
@@ -182,7 +181,7 @@ app.get('/api/sub/:token', async c => {
   if (accept) requestHeaders.set('accept', accept);
 
   try {
-    const response = await fetch(target.toString(), { headers: requestHeaders, signal: AbortSignal.timeout(25000) });
+    const response = await fetch(target.toString(), { headers: requestHeaders, signal: AbortSignal.timeout(12000) });
     if (!response.ok || (response.url && new URL(response.url).protocol !== 'https:')) return c.text('Upstream subscription is unavailable', 502);
     const length = Number(response.headers.get('content-length') || 0);
     if (length > 2 * 1024 * 1024) return c.text('Upstream subscription response is too large', 502);
@@ -191,7 +190,7 @@ app.get('/api/sub/:token', async c => {
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
     });
-    for (const name of ['profile-update-interval', 'subscription-userinfo']) {
+    for (const name of ['profile-update-interval', 'subscription-userinfo', 'content-disposition']) {
       const value = response.headers.get(name);
       if (value) headers.set(name, value);
     }
