@@ -182,7 +182,7 @@ app.get('/api/sub/:token', async c => {
   if (accept) requestHeaders.set('accept', accept);
 
   try {
-    const response = await fetch(target.toString(), { headers: requestHeaders, signal: AbortSignal.timeout(25000) });
+    const response = await fetch(target.toString(), { headers: requestHeaders, signal: AbortSignal.timeout(60000) });
     if (!response.ok || (response.url && new URL(response.url).protocol !== 'https:')) return c.text('Upstream subscription is unavailable', 502);
     const length = Number(response.headers.get('content-length') || 0);
     if (length > 2 * 1024 * 1024) return c.text('Upstream subscription response is too large', 502);
