@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  KeyRound,
   Layers3,
   LayoutDashboard,
   LogOut,
@@ -21,6 +22,7 @@ const nav: [string, any][] = [
   ["会员管理", Users],
   ["上游管理", Server],
   ["公告管理", Megaphone],
+  ["注册设置", KeyRound],
 ];
 
 type Upstream = { id: string; name: string; endpoint: string; status: string };
@@ -51,6 +53,9 @@ export default function AdminClient({
   const [upstreamCount, setUpstreamCount] = useState(stats.upstreams);
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
   const [members, setMembers] = useState<Member[]>([]);
+  const [registrationEnabled, setRegistrationEnabled] = useState(false);
+  const [activeInvites, setActiveInvites] = useState(0);
+  const [inviteCode, setInviteCode] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState("");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
@@ -58,6 +63,13 @@ export default function AdminClient({
 
   useEffect(() => () => {
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+  }, []);
+
+  useEffect(() => {
+    void api("/api/admin/registration").then((data) => {
+      setRegistrationEnabled(data.enabled);
+      setActiveInvites(data.activeInvites);
+    }).catch(() => notify("无法读取注册设置", "error"));
   }, []);
 
   function notify(message: string, kind: Notice["kind"]) {
@@ -249,6 +261,23 @@ export default function AdminClient({
     });
   }
 
+  function toggleRegistration(enabled: boolean) {
+    void runAction("registration-toggle", async () => {
+      const data = await api("/api/admin/registration", "PATCH", { enabled });
+      setRegistrationEnabled(data.enabled);
+      return enabled ? "注册入口已开放" : "注册入口已关闭";
+    });
+  }
+
+  function generateInvite() {
+    void runAction("generate-invite", async () => {
+      const data = await api("/api/admin/registration/invites", "POST", {});
+      setInviteCode(data.code);
+      setActiveInvites((count) => count + 1);
+      return "邀请码已生成（仅显示一次，有效期 7 天）";
+    });
+  }
+
   return (
     <main className="admin-shell">
       <aside className="sidebar">
@@ -389,6 +418,25 @@ export default function AdminClient({
                 <b>{announcement.title}</b><p>{announcement.content}</p>
               </div>
             ))}
+          </div>}
+
+          {tab === "注册设置" && <div className="panel registration-panel">
+            <div className="panel-title"><h3>邀请码注册</h3><span className={registrationEnabled ? "status-ok" : "muted"}>{registrationEnabled ? "注册开放中" : "注册已关闭"}</span></div>
+            <p className="muted">开放后，用户需持有效邀请码才能创建账号。邀请码仅可使用一次，生成后 7 天过期；新账号默认未开通 VIP，仍由管理员决定是否续期。</p>
+            <div className="registration-actions">
+              <button className="primary-small" disabled={isBusy} onClick={() => toggleRegistration(!registrationEnabled)}>
+                {registrationEnabled ? "关闭注册入口" : "开放注册入口"}
+              </button>
+              <button className="light-btn" disabled={isBusy} onClick={generateInvite}>
+                <Plus size={16}/>{pendingAction === "generate-invite" ? "生成中…" : "生成邀请码"}
+              </button>
+            </div>
+            <p className="muted">当前未使用且未过期的邀请码：{activeInvites}</p>
+            {inviteCode && <div className="invite-result" role="status">
+              <b>请立即复制并发送给受邀用户（关闭此页面后无法再次查看）：</b>
+              <code>{inviteCode}</code>
+              <button className="text-btn" onClick={() => void navigator.clipboard.writeText(inviteCode).then(() => notify("邀请码已复制", "success")).catch(() => notify("复制失败，请手动复制", "error"))}>复制邀请码</button>
+            </div>}
           </div>}
         </div>
       </section>

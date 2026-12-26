@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Login from './Login';
+import Register from './Register';
 import Admin from './Admin';
 import Member from './Member';
 import './style.css';
@@ -19,6 +20,6 @@ function MemberRoute() {
   return <Member {...data}/>;
 }
 function Home(){const [path,setPath]=useState('/login');useEffect(()=>{fetch('/api/auth/me').then(r=>r.ok?r.json():null).then(d=>setPath(d?.user?.role==='ADMIN'?'/admin':d?.user?'/member':'/login'));},[]);return <Navigate to={path} replace/>;}
-function App(){return <BrowserRouter><Routes><Route path="/" element={<Home/>}/><Route path="/login" element={<Login/>}/><Route path="/admin" element={<AdminRoute/>}/><Route path="/member" element={<MemberRoute/>}/><Route path="*" element={<Navigate to="/" replace/>}/></Routes></BrowserRouter>}
+function App(){return <BrowserRouter><Routes><Route path="/" element={<Home/>}/><Route path="/login" element={<Login/>}/><Route path="/register" element={<Register/>}/><Route path="/admin" element={<AdminRoute/>}/><Route path="/member" element={<MemberRoute/>}/><Route path="*" element={<Navigate to="/" replace/>}/></Routes></BrowserRouter>}
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

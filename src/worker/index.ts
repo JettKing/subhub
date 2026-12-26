@@ -27,6 +27,14 @@ const upstreamUserAgents: Record<string, string> = {
 const newSubscriptionToken = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
 const json = (c: any, data: unknown, status = 200) => c.json(data, status);
 const now = () => new Date().toISOString();
+async function sha256(value: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+async function registrationEnabled(db: D1Database) {
+  const setting: any = await db.prepare("SELECT value FROM app_settings WHERE key='registration_enabled'").first();
+  return setting?.value === '1';
+}
 function isPublicHttpsEndpoint(value: string) {
   try {
     const url = new URL(value);
@@ -73,6 +81,49 @@ app.post('/api/auth/login', async c => {
   const token = await sign({ sub: user.id, role: user.role, exp: Math.floor(Date.now()/1000) + 604800 }, c.env.AUTH_SECRET);
   setCookie(c, 'subhub_session', token, { ...cookieOptions, secure: new URL(c.req.url).protocol === 'https:' }); return json(c, { role: user.role });
 });
+app.get('/api/auth/registration', async c => json(c, { enabled: await registrationEnabled(c.env.DB) }));
+app.post('/api/auth/register', async c => {
+  if (!(await registrationEnabled(c.env.DB))) return json(c, { error: '当前暂未开放注册' }, 403);
+  const ip = c.req.header('CF-Connecting-IP') || 'unknown';
+  const ipHash = await sha256(`${c.env.AUTH_SECRET}:${ip}`);
+  const windowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  await c.env.DB.prepare('DELETE FROM registration_attempts WHERE attempted_at < ?').bind(windowStart).run();
+  const recent: any = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM registration_attempts WHERE ip_hash=? AND attempted_at>=?').bind(ipHash, windowStart).first();
+  if (Number(recent?.n || 0) >= 5) return json(c, { error: '尝试次数过多，请 15 分钟后再试' }, 429);
+  await c.env.DB.prepare('INSERT INTO registration_attempts(ip_hash,attempted_at) VALUES(?,?)').bind(ipHash, now()).run();
+
+  const parsed = z.object({
+    inviteCode: z.string().trim().min(12).max(80),
+    username: z.string().trim().min(3).max(32).regex(/^[a-zA-Z0-9_.-]+$/),
+    displayName: z.string().trim().max(30).optional().default(''),
+    password: z.string().min(10).max(128),
+    website: z.string().max(0).optional().default(''),
+  }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return json(c, { error: '请检查注册信息：用户名须为 3–32 位字母、数字或 ._-，密码至少 10 位' }, 400);
+  if (parsed.data.website) return json(c, { error: '注册失败，请稍后重试' }, 400);
+
+  const codeHash = await sha256(parsed.data.inviteCode.toUpperCase());
+  const createdAt = now();
+  const uid = id();
+  const username = parsed.data.username.toLowerCase();
+  const displayName = parsed.data.displayName || username;
+  try {
+    const results: any[] = await c.env.DB.batch([
+      c.env.DB.prepare('UPDATE registration_invites SET used_at=?,used_by=? WHERE code_hash=? AND used_at IS NULL AND expires_at>?').bind(createdAt, uid, codeHash, createdAt),
+      c.env.DB.prepare("INSERT INTO users(id,username,password_hash,display_name,role) SELECT ?,?,?,?,'MEMBER' WHERE EXISTS(SELECT 1 FROM registration_invites WHERE code_hash=? AND used_at=? AND used_by=?)").bind(uid, username, await passwordHash(parsed.data.password), displayName, codeHash, createdAt, uid),
+      ...subscriptionProtocols.map(protocol => c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) SELECT ?,id,?,? FROM users WHERE id=?').bind(id(), protocol, newSubscriptionToken(), uid)),
+    ]);
+    if (Number(results[0]?.meta?.changes || 0) !== 1 || Number(results[1]?.meta?.changes || 0) !== 1) {
+      return json(c, { error: '邀请码无效、已使用或已过期' }, 400);
+    }
+  } catch (error) {
+    console.error('Registration transaction failed', error);
+    return json(c, { error: '注册失败，用户名可能已被使用' }, 400);
+  }
+  const token = await sign({ sub: uid, role: 'MEMBER', exp: Math.floor(Date.now()/1000) + 604800 }, c.env.AUTH_SECRET);
+  setCookie(c, 'subhub_session', token, { ...cookieOptions, secure: new URL(c.req.url).protocol === 'https:' });
+  return json(c, { ok: true, role: 'MEMBER' }, 201);
+});
 app.post('/api/auth/logout', c => { deleteCookie(c, 'subhub_session', { path: '/' }); return json(c, { ok: true }); });
 app.get('/api/auth/me', async c => { const u = await currentUser(c); return u ? json(c, { user: u }) : json(c, { user: null }, 401); });
 app.get('/api/admin/overview', async c => { try { const a: any = await requireAdmin(c);
@@ -84,6 +135,33 @@ app.get('/api/admin/overview', async c => { try { const a: any = await requireAd
   return json(c, { admin:a.displayName, stats:{members:(members as any)?.n||0,upstreams:upstreams.results.length}, upstreams:upstreams.results, announcements:announcements.results });
  } catch { return json(c,{error:'无权限' },403); } });
 app.get('/api/admin/members', async c => { try { await requireAdmin(c); const r=await c.env.DB.prepare("SELECT id,username,display_name AS displayName,vip,expires_at AS expiresAt,traffic_limit_gb AS trafficLimitGb,traffic_used_gb AS trafficUsedGb FROM users WHERE role='MEMBER' ORDER BY created_at DESC").all(); return json(c,{members:r.results}); } catch { return json(c,{error:'无权限'},403); } });
+app.get('/api/admin/registration', async c => {
+  try {
+    await requireAdmin(c);
+    const setting: any = await c.env.DB.prepare("SELECT value FROM app_settings WHERE key='registration_enabled'").first();
+    const invites: any = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM registration_invites WHERE used_at IS NULL AND expires_at>?').bind(now()).first();
+    return json(c, { enabled: setting?.value === '1', activeInvites: Number(invites?.n || 0) });
+  } catch { return json(c, { error: '无权限' }, 403); }
+});
+app.patch('/api/admin/registration', async c => {
+  try {
+    await requireAdmin(c);
+    const parsed = z.object({ enabled: z.boolean() }).safeParse(await c.req.json());
+    if (!parsed.success) return json(c, { error: '设置无效' }, 400);
+    await c.env.DB.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('registration_enabled',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(parsed.data.enabled ? '1' : '0', now()).run();
+    return json(c, { enabled: parsed.data.enabled });
+  } catch { return json(c, { error: '更新注册设置失败' }, 400); }
+});
+app.post('/api/admin/registration/invites', async c => {
+  try {
+    const admin: any = await requireAdmin(c);
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    const code = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
+    await c.env.DB.prepare('INSERT INTO registration_invites(code_hash,expires_at,created_by) VALUES(?,?,?)').bind(await sha256(code), expiresAt, admin.id).run();
+    return json(c, { code, expiresAt }, 201);
+  } catch { return json(c, { error: '生成邀请码失败' }, 400); }
+});
 app.post('/api/admin/members', async c => {
   try {
     await requireAdmin(c);
