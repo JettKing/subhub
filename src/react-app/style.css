@@ -115,3 +115,5 @@ table{width:100%;min-width:600px;border-collapse:separate;border-spacing:0;font-
 @media(max-width:420px){.auth-page{padding:20px 13px 52px}.auth-card{padding:24px 18px 18px;border-radius:22px}.auth-brand{margin-bottom:20px}.auth-tabs{margin-bottom:19px}.auth-form{gap:12px}.auth-card-footer{margin-top:18px;padding-top:12px}}
 @media(max-width:350px){.auth-code-row{grid-template-columns:minmax(0,1fr)}.auth-code-button{width:100%}.auth-tab{font-size:12px}.auth-tab small{font-size:8px}}
 @media(prefers-reduced-motion:reduce){.auth-tab,.auth-page .field{transition:none}}
+
+@media(max-width:767px){.auth-page .field input{font-size:16px}}
