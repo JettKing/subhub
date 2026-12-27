@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import QRCode from "qrcode";
-import { Layers3, LogOut, Crown, RefreshCw, LockKeyhole, Copy, Headphones, Pencil, Check, X } from "lucide-react";
+import { LogOut, Crown, RefreshCw, LockKeyhole, Copy, Headphones, Pencil, Check, X } from "lucide-react";
 import v2rayIcon from "./assets/v2ray.png";
 import clashIcon from "./assets/clash.png";
 import singboxIcon from "./assets/singbox.png";
@@ -25,7 +25,7 @@ export default function MemberClient({user,subscriptions,announcements}:{user:Us
  async function activate(e:React.FormEvent){e.preventDefault();setActivating(true);try{const r=await fetch("/api/member/activate-authorization",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({authorizationCode})});const d=await r.json().catch(()=>({}));if(!r.ok){setNotice(d.error||"授权码无效、已使用或已过期");return;}setAuthorizationCode("");location.reload()}catch{setNotice("网络连接失败，请稍后重试")}finally{setActivating(false)}}
  const days=user.expiresAt?Math.max(0,Math.ceil((new Date(user.expiresAt).getTime()-Date.now())/86400000)):0;
  const isVip=Boolean(user.vip)&&(!user.expiresAt||new Date(user.expiresAt).getTime()>Date.now());
- return <main className="member-page"><header className="member-top glass"><div className="brand"><Layers3/> <b>SUBHUB</b></div><button className="light-btn" onClick={logout}><LogOut size={17}/>退出登录</button></header>
+ return <main className="member-page"><header className="member-top glass"><div className="brand"><span className="brand-mark" aria-hidden="true">SH</span><b>SUBHUB</b></div><button className="light-btn" onClick={logout}><LogOut size={17}/>退出登录</button></header>
  <section className="member-profile glass"><div className="avatar"><img src={memberAvatar} alt="会员头像"/></div><div className="profile-info"><div className="name-row">{editing?<><input value={name} onChange={e=>setName(e.target.value)}/><button className="icon-btn" onClick={rename}><Check/></button><button className="icon-btn" onClick={()=>setEditing(false)}><X/></button></>:<><h2>{user.displayName}</h2><button className="icon-btn" onClick={()=>setEditing(true)}><Pencil size={15}/></button></>}{isVip?<span className="vip"><Crown size={14}/> VIP</span>:<span className="muted">普通账号</span>}</div><p>剩余流量：<strong>无限制流量</strong></p><p>到期时间：{user.expiresAt?new Date(user.expiresAt).toLocaleDateString("zh-CN"):"未开通"}{isVip?`（剩余 ${days} 天）`:""}</p></div>
  <div className="profile-actions"><button className="light-btn" onClick={reset}><RefreshCw/>重置订阅</button><button className="light-btn" onClick={()=>setNotice("请通过登录页的“忘记密码”入口重设密码")}><LockKeyhole/>修改密码</button></div></section>
  <form className="activation-panel glass" onSubmit={activate}><div><h3>会员授权码</h3><p className="muted">注册邮箱用于登录；输入管理员发放的授权码即可开通或续期 VIP。</p></div><div className="activation-controls"><input required value={authorizationCode} onChange={e=>setAuthorizationCode(e.target.value)} placeholder="输入会员授权码" autoComplete="off" maxLength={80}/><button className="primary-small" disabled={activating}>{activating?"验证中…":"激活 VIP"}</button></div></form>
