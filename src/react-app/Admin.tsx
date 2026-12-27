@@ -384,11 +384,11 @@ export default function AdminClient({
                 <thead><tr><th>用户名</th><th>昵称</th><th>会员状态</th><th>到期时间</th><th>操作</th></tr></thead>
                 <tbody>{visibleMembers.map((member) => (
                   <tr key={member.id}>
-                    <td data-label="用户名">{member.username}</td>
-                    <td data-label="昵称">{member.displayName}</td>
-                    <td data-label="会员状态">{member.vip ? "VIP" : "普通"}</td>
-                    <td data-label="到期时间">{member.expiresAt ? new Date(member.expiresAt).toLocaleDateString() : "—"}</td>
-                    <td data-label="操作">
+                    <td>{member.username}</td>
+                    <td>{member.displayName}</td>
+                    <td>{member.vip ? "VIP" : "普通"}</td>
+                    <td>{member.expiresAt ? new Date(member.expiresAt).toLocaleDateString() : "—"}</td>
+                    <td>
                       <button
                         className="text-btn"
                         disabled={isBusy}
@@ -415,18 +415,16 @@ export default function AdminClient({
                 <thead><tr><th>名称</th><th>接口地址</th><th>状态</th><th>操作</th></tr></thead>
                 <tbody>{upstreams.map((upstream) => (
                   <tr key={upstream.id}>
-                    <td data-label="名称">{upstream.name}</td>
-                    <td data-label="接口地址">{upstream.endpoint}</td>
-                    <td data-label="状态"><span className="status-ok">{upstream.status}</span></td>
-                    <td className="upstream-actions" data-label="操作">
-                      <div className="table-row-actions">
+                    <td>{upstream.name}</td>
+                    <td>{upstream.endpoint}</td>
+                    <td><span className="status-ok">{upstream.status}</span></td>
+                    <td className="upstream-actions">
                       <button className="text-btn" disabled={isBusy} onClick={() => editUpstream(upstream)}>
                         <Pencil size={14} />编辑
                       </button>
                       <button className="text-btn danger" disabled={isBusy} onClick={() => deleteUpstream(upstream)}>
                         <Trash2 size={14} />删除
                       </button>
-                      </div>
                     </td>
                   </tr>
                 ))}</tbody>
@@ -478,16 +476,16 @@ export default function AdminClient({
                 <thead><tr><th>哈希尾码</th><th>状态</th><th>VIP 天数</th><th>生成者</th><th>生成时间</th><th>过期时间</th><th>使用时间</th><th>使用者</th></tr></thead>
                 <tbody>
                   {authorizationCodes.map((code, index) => <tr key={`${codesPage}-${index}`}>
-                    <td data-label="哈希尾码"><code>…{code.codeTag}</code></td>
-                    <td data-label="状态"><span className={`code-status code-status-${code.status}`}>{code.status === "used" ? "已使用" : code.status === "expired" ? "已过期" : "已生成"}</span></td>
-                    <td data-label="VIP 天数">{code.durationDays} 天</td>
-                    <td data-label="生成者">{code.createdBy || "—"}</td>
-                    <td data-label="生成时间">{formatDateTime(code.createdAt)}</td>
-                    <td data-label="过期时间">{formatDateTime(code.expiresAt)}</td>
-                    <td data-label="使用时间">{formatDateTime(code.usedAt)}</td>
-                    <td data-label="使用者">{code.usedBy || "—"}</td>
+                    <td><code>…{code.codeTag}</code></td>
+                    <td><span className={`code-status code-status-${code.status}`}>{code.status === "used" ? "已使用" : code.status === "expired" ? "已过期" : "已生成"}</span></td>
+                    <td>{code.durationDays} 天</td>
+                    <td>{code.createdBy || "—"}</td>
+                    <td>{formatDateTime(code.createdAt)}</td>
+                    <td>{formatDateTime(code.expiresAt)}</td>
+                    <td>{formatDateTime(code.usedAt)}</td>
+                    <td>{code.usedBy || "—"}</td>
                   </tr>)}
-                  {authorizationCodes.length === 0 && <tr><td className="table-empty" colSpan={8}>{pendingAction === "load-authorization-codes" ? "正在读取授权码记录…" : "暂无授权码记录"}</td></tr>}
+                  {authorizationCodes.length === 0 && <tr><td colSpan={8}>{pendingAction === "load-authorization-codes" ? "正在读取授权码记录…" : "暂无授权码记录"}</td></tr>}
                 </tbody>
               </table>
             </div>

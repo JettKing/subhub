@@ -118,28 +118,5 @@ table{width:100%;min-width:600px;border-collapse:separate;border-spacing:0;font-
 
 @media(max-width:767px){.auth-page .field input{font-size:16px}}
 
-/* Visual refinement: consistent brand mark and clearer muted text. */
-:root{--muted:#53617a;--muted-2:#697690}
+/* Shared square SH mark for member and admin headers. */
 .brand-mark{display:grid;place-items:center;flex:none;width:32px;height:32px;border:1px solid rgba(255,255,255,.74);border-radius:11px;color:#fff;font-size:11px;font-weight:850;letter-spacing:.01em;background:linear-gradient(145deg,#6487e9 0%,#806de0 56%,#66b7cf 100%);box-shadow:0 5px 13px rgba(90,113,192,.22)}
-.brand{gap:9px}
-.field input::placeholder,.search input::placeholder{color:#68758d}
-.auth-page .field input::placeholder{color:#718099}
-.member-profile,.subscription,.announcements,.stat-card,.panel,.admin-header,.member-top{background:rgba(255,255,255,.68)}
-
-/* Compact, labeled admin record cards on narrow screens; desktop tables remain unchanged. */
-@media(max-width:767px){
-  .admin-content .table-scroll{overflow:visible;border:0;background:transparent;box-shadow:none}
-  .admin-content .table-scroll table{display:block;width:100%;min-width:0}
-  .admin-content .table-scroll thead{display:none}
-  .admin-content .table-scroll tbody{display:grid;gap:10px}
-  .admin-content .table-scroll tbody tr{display:grid;gap:0;padding:5px 12px;border:1px solid rgba(255,255,255,.86);border-radius:16px;background:rgba(255,255,255,.78);box-shadow:0 7px 20px rgba(82,101,154,.08)}
-  .admin-content .table-scroll tbody td{display:grid;grid-template-columns:minmax(84px,.68fr) minmax(0,1.32fr);align-items:start;gap:10px;width:100%;padding:8px 0;border-bottom:1px solid rgba(113,132,171,.12);white-space:normal;overflow-wrap:anywhere}
-  .admin-content .table-scroll tbody td::before{content:attr(data-label);color:var(--muted);font-size:11px;font-weight:720;line-height:1.55}
-  .admin-content .table-scroll tbody tr td:last-child{border-bottom:0}
-  .admin-content .table-scroll tbody td code{overflow-wrap:anywhere;word-break:break-word}
-  .admin-content .table-scroll tbody td.table-empty{display:block;border:0;text-align:center;color:var(--muted)}
-  .admin-content .table-scroll tbody td.table-empty::before{content:none}
-  .admin-content .table-scroll tbody td.upstream-actions{grid-template-columns:minmax(84px,.68fr) minmax(0,1.32fr)}
-  .admin-content .table-scroll tbody td.upstream-actions::before{grid-column:1;grid-row:1}
-  .table-row-actions{grid-column:2;grid-row:1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;min-width:0}
-}
