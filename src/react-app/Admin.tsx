@@ -75,6 +75,7 @@ export default function AdminClient({
   const [authorizationCode, setAuthorizationCode] = useState("");
   const [authorizationCodes, setAuthorizationCodes] = useState<AuthorizationCode[]>([]);
   const [codesPage, setCodesPage] = useState(1);
+  const [codesPageSize, setCodesPageSize] = useState(50);
   const [codesTotal, setCodesTotal] = useState(0);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState("");
@@ -118,9 +119,11 @@ export default function AdminClient({
   }
 
   async function loadAuthorizationCodes(page = 1) {
-    const data = await api(`/api/admin/registration/codes?page=${page}`);
+    const pageSize = window.matchMedia("(max-width: 599px)").matches ? 10 : 50;
+    const data = await api(`/api/admin/registration/codes?page=${page}&pageSize=${pageSize}`);
     setAuthorizationCodes(data.codes);
     setCodesPage(data.page);
+    setCodesPageSize(data.pageSize);
     setCodesTotal(data.total);
   }
 
@@ -485,7 +488,7 @@ export default function AdminClient({
               </button>
             </div>
             <p className="muted code-list-note">完整授权码仅在生成时显示一次，请及时复制保存。列表中的哈希尾码仅用于辨认记录，不能用于注册，也无法还原完整授权码。</p>
-            <div className="table-scroll">
+            <div className="table-scroll authorization-code-table-scroll">
               <table className="authorization-code-table">
                 <thead><tr><th>哈希尾码</th><th>状态</th><th>VIP 天数</th><th>生成者</th><th>生成时间</th><th>过期时间</th><th>使用时间</th><th>使用者</th></tr></thead>
                 <tbody>
@@ -503,11 +506,28 @@ export default function AdminClient({
                 </tbody>
               </table>
             </div>
+            <div className="authorization-code-cards">
+              {authorizationCodes.map((code, index) => <article className="authorization-code-card" key={`mobile-${codesPage}-${index}`}>
+                <div className="authorization-code-card-header">
+                  <div><span>哈希尾码</span><code>…{code.codeTag}</code></div>
+                  <span className={`code-status code-status-${code.status}`}>{code.status === "used" ? "已使用" : code.status === "expired" ? "已过期" : "已生成"}</span>
+                </div>
+                <div className="authorization-code-card-grid">
+                  <div><span>VIP 天数</span><b>{code.durationDays} 天</b></div>
+                  <div><span>生成者</span><b>{code.createdBy || "—"}</b></div>
+                  <div><span>生成时间</span><b>{formatDateTime(code.createdAt)}</b></div>
+                  <div><span>过期时间</span><b>{formatDateTime(code.expiresAt)}</b></div>
+                  <div><span>使用时间</span><b>{formatDateTime(code.usedAt)}</b></div>
+                  <div><span>使用者</span><b>{code.usedBy || "—"}</b></div>
+                </div>
+              </article>)}
+              {authorizationCodes.length === 0 && <div className="authorization-code-empty">{pendingAction === "load-authorization-codes" ? "正在读取授权码记录…" : "暂无授权码记录"}</div>}
+            </div>
             <div className="code-pagination">
-              <span>第 {codesPage} 页 / 共 {Math.max(1, Math.ceil(codesTotal / 50))} 页</span>
+              <span>第 {codesPage} 页 / 共 {Math.max(1, Math.ceil(codesTotal / codesPageSize))} 页</span>
               <div>
                 <button className="text-btn" disabled={isBusy || codesPage <= 1} onClick={() => void runAction("load-authorization-codes", async () => { await loadAuthorizationCodes(codesPage - 1); return false; })}>上一页</button>
-                <button className="text-btn" disabled={isBusy || codesPage * 50 >= codesTotal} onClick={() => void runAction("load-authorization-codes", async () => { await loadAuthorizationCodes(codesPage + 1); return false; })}>下一页</button>
+                <button className="text-btn" disabled={isBusy || codesPage * codesPageSize >= codesTotal} onClick={() => void runAction("load-authorization-codes", async () => { await loadAuthorizationCodes(codesPage + 1); return false; })}>下一页</button>
               </div>
             </div>
           </div>}
