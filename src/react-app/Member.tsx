@@ -30,7 +30,7 @@ export default function MemberClient({user,subscriptions,announcements}:{user:Us
  <div className="profile-actions"><button className="light-btn" onClick={reset}><RefreshCw/>重置订阅</button><button className="light-btn" onClick={()=>setNotice("请通过登录页的“忘记密码”入口重设密码")}><LockKeyhole/>修改密码</button></div></section>
  <form className="activation-panel glass" onSubmit={activate}><div className="activation-controls"><input required value={authorizationCode} onChange={e=>setAuthorizationCode(e.target.value)} placeholder="输入会员授权码" autoComplete="off" maxLength={80}/><button className="primary-small" disabled={activating}>{activating?"验证中…":"激活 VIP"}</button></div></form>
  <section className="subscription glass">
- <h3>🔗 订阅链接 <small>（支持以下 5 种格式）</small></h3>
+ <h3 className="subscription-title"><span>🔗 订阅链接</span><small>（支持以下 5 种格式）</small>{!isVip&&<small className="subscription-vip-note">复制和二维码仅限 VIP</small>}</h3>
  <div className="sub-list">
    {subscriptionApps.map(({name,icon},i)=>{
      const s=subscriptions.find(x=>x.protocol===name);
