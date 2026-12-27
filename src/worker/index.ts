@@ -181,8 +181,7 @@ app.get('/api/admin/registration/codes', async c => {
     await requireAdmin(c);
   } catch { return json(c, { error: '无权限' }, 403); }
   try {
-    const requestedPageSize = Number.parseInt(c.req.query('pageSize') || '50', 10);
-    const pageSize = Number.isFinite(requestedPageSize) ? Math.min(100, Math.max(10, requestedPageSize)) : 50;
+    const pageSize = 50;
     const requestedPage = Number.parseInt(c.req.query('page') || '1', 10);
     const page = Number.isFinite(requestedPage) ? Math.max(1, requestedPage) : 1;
     const nowValue = now();
