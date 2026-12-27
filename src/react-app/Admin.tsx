@@ -22,7 +22,7 @@ const nav: [string, any][] = [
   ["会员管理", Users],
   ["上游管理", Server],
   ["公告管理", Megaphone],
-  ["注册设置", KeyRound],
+  ["会员授权码", KeyRound],
 ];
 
 type Upstream = { id: string; name: string; endpoint: string; status: string };
@@ -149,7 +149,7 @@ export default function AdminClient({
   function changeTab(nextTab: string) {
     setTab(nextTab);
     if (nextTab === "会员管理") void runAction("load-members", loadMembers);
-    if (nextTab === "注册设置") void runAction("load-authorization-codes", async () => {
+    if (nextTab === "会员授权码") void runAction("load-authorization-codes", async () => {
       await loadAuthorizationCodes(1);
       return false;
     });
@@ -343,11 +343,11 @@ export default function AdminClient({
             <div className="dash-grid">
               <div className="panel chart-panel">
                 <div className="panel-title"><h3>SUBHUB 管理后台</h3></div>
-                <p className="muted">在此管理会员账户、上游节点、系统公告和注册设置。</p>
+                <p className="muted">在此管理会员账户、上游节点、系统公告和会员授权码。</p>
               </div>
               <div className="panel quick-panel">
                 <h3>快捷操作</h3>
-                {[["会员管理", Users], ["上游管理", Server], ["公告管理", Megaphone], ["注册设置", KeyRound]].map(([label, Icon]: any) => (
+                {[["会员管理", Users], ["上游管理", Server], ["公告管理", Megaphone], ["会员授权码", KeyRound]].map(([label, Icon]: any) => (
                   <button key={label} className="quick-btn" onClick={() => changeTab(label)}>
                     <Icon size={16} />{label}
                   </button>
@@ -448,9 +448,9 @@ export default function AdminClient({
             ))}
           </div>}
 
-          {tab === "注册设置" && <div className="panel registration-panel">
-            <div className="panel-title"><h3>邮箱注册与会员授权码</h3><span className="status-ok">注册开放中</span></div>
-            <p className="muted">用户可通过邮箱验证码创建普通账号并自动登录；如需 VIP，用户在会员中心输入管理员发放的授权码开通或续期。授权码可设置 VIP 天数（默认 30 天），每枚仅能使用一次，生成后 7 天内有效。</p>
+          {tab === "会员授权码" && <div className="panel authorization-code-panel">
+            <div className="panel-title"><h3>会员授权码管理</h3></div>
+            <p className="muted">可生成会员授权码供会员开通或续期 VIP。授权码可设置 VIP 天数（默认 30 天），每枚仅能使用一次，生成后 7 天内有效。</p>
             <div className="registration-actions">
               <button className="light-btn" disabled={isBusy} onClick={generateAuthorizationCode}>
                 <Plus size={16}/>{pendingAction === "generate-authorization-code" ? "生成中…" : "生成会员授权码"}
