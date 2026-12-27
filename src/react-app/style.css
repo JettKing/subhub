@@ -163,3 +163,8 @@ td{color:#34445d}
 .admin-main{border-color:#e3e9f2}
 .auth-card-footer,.auth-page-footer{color:#8491a5}
 @media(min-width:960px){.admin-main{border:1px solid #e3e9f2;border-radius:24px;background:#f8fafd;box-shadow:0 8px 28px rgba(28,48,82,.05)}}
+
+/* Keep auth navigation in a stable position as form content changes height. */
+.auth-page{align-items:start;justify-items:center;padding-top:max(24px,calc((100svh - 540px)/2));padding-bottom:32px;overflow-x:hidden;overflow-y:auto}
+@media(max-width:767px){.auth-page{padding:24px 16px calc(24px + env(safe-area-inset-bottom))}}
+@media(max-width:420px){.auth-page{padding-right:13px;padding-left:13px}}
