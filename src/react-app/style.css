@@ -185,3 +185,6 @@ td{color:#34445d}
 .password-change-form input:focus{border-color:#7da2ea;box-shadow:0 0 0 3px rgba(53,110,224,.10)}
 .password-change-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
 .password-message{margin:0;padding:9px 11px;border-radius:10px;color:#a43b50;font-size:12px;background:#fff0f2}
+
+.password-change-actions{align-items:center}
+.password-change-actions .light-btn,.password-change-actions .primary-small{box-sizing:border-box;width:112px;min-width:112px;min-height:42px;padding:9px 12px;border-radius:13px;font-size:12px;font-weight:700;line-height:1.2}
