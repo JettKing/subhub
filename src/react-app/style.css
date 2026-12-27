@@ -172,3 +172,4 @@ td{color:#34445d}
 .subscription-locked>svg{flex:none;margin-top:1px;color:#356ee0}
 .subscription-locked strong{display:block;font-size:13px;line-height:1.45}
 .subscription-locked p{margin:5px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
+.vip-inactive{border-color:#e2e8f0;color:#64748b;background:#f1f4f8;box-shadow:none}
