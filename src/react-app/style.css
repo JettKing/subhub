@@ -194,13 +194,13 @@ td{color:#34445d}
 .admin-announcement-body{min-width:0;overflow-wrap:anywhere}
 .admin-announcement-body>b{display:block;color:var(--ink);font-size:14px;font-weight:720;line-height:1.5}
 .admin-announcement-body p{margin:4px 0 0;white-space:pre-wrap;color:#64748b;font-size:13px;line-height:1.65}
-.announcement-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #f0f2f6}
-.announcement-action-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:92px;min-height:40px;padding:8px 12px;border:1px solid;border-radius:12px;font-size:12px;font-weight:700;line-height:1.2;transition:background .18s,border-color .18s,box-shadow .18s,transform .18s}
-.announcement-action-btn svg{width:15px;height:15px;flex:none;stroke-width:2}
+.announcement-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:8px}
+.announcement-action-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:78px;min-height:34px;padding:6px 9px;border:1px solid;border-radius:10px;font-size:11px;font-weight:700;line-height:1.2;transition:background .18s,border-color .18s,box-shadow .18s,transform .18s}
+.announcement-action-btn svg{width:13px;height:13px;flex:none;stroke-width:2}
 .announcement-action-btn.edit{border-color:#dce6f5;color:#42649d;background:#f7f9fd;box-shadow:0 1px 2px rgba(42,64,104,.04)}
 .announcement-action-btn.edit:hover:not(:disabled){border-color:#bdcfee;background:#eff4fc;box-shadow:0 3px 8px rgba(42,79,145,.09);transform:translateY(-1px)}
 .announcement-action-btn.delete{border-color:#f0d9de;color:#b24b5d;background:#fff8f9;box-shadow:0 1px 2px rgba(143,61,80,.035)}
 .announcement-action-btn.delete:hover:not(:disabled){border-color:#e8bcc5;background:#fff0f2;box-shadow:0 3px 8px rgba(143,61,80,.09);transform:translateY(-1px)}
 .announcement-action-btn:focus-visible{outline:3px solid rgba(53,110,224,.2);outline-offset:2px}
 .announcement-action-btn:disabled{opacity:.55;cursor:wait;transform:none;box-shadow:none}
-@media(max-width:480px){.announcement-action-btn{flex:1;max-width:120px;min-height:42px}}
+@media(max-width:480px){.announcement-action-btn{min-width:78px;min-height:36px}}
