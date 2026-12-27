@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { LoaderCircle, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 import AuthLayout from "./AuthLayout";
 
 export default function Register() {
-  const [enabled, setEnabled] = useState<boolean | null>(null);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -14,15 +12,6 @@ export default function Register() {
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/auth/registration", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { enabled: false }))
-      .then((d) => { if (active) setEnabled(Boolean(d.enabled)); })
-      .catch(() => { if (active) setEnabled(false); });
-    return () => { active = false; };
-  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -81,21 +70,10 @@ export default function Register() {
   return (
     <AuthLayout
       mode="register"
-      registrationEnabled={enabled}
-      title={enabled === false ? "注册暂未开放" : "注册账号"}
-      subtitle={enabled === false ? "当前暂未开放新账号注册" : "验证邮箱后，设置密码即可创建账号"}
+      title="注册账号"
+      subtitle="验证邮箱后，设置密码即可创建账号"
     >
-      {enabled === null ? (
-        <div className="auth-closed" role="status">
-          <p>正在确认注册状态…</p>
-        </div>
-      ) : enabled === false ? (
-        <div className="auth-closed" role="status">
-          <p>注册功能暂时关闭。如需开通，请联系管理员。</p>
-          <Link className="auth-secondary" to="/login">返回账号登录</Link>
-        </div>
-      ) : (
-        <form className="auth-form" onSubmit={submit}>
+      <form className="auth-form" onSubmit={submit}>
           <label className="auth-field-group">
             <span className="auth-field-label">邮箱地址</span>
             <span className="field">
@@ -167,8 +145,7 @@ export default function Register() {
           <button className="gradient-btn auth-submit" disabled={busy}>
             {busy ? <><LoaderCircle className="spin" size={19} />正在创建账号…</> : "注册并登录"}
           </button>
-        </form>
-      )}
+      </form>
     </AuthLayout>
   );
 }

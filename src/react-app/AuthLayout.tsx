@@ -5,13 +5,12 @@ type AuthMode = "login" | "register";
 
 interface AuthLayoutProps {
   mode: AuthMode;
-  registrationEnabled: boolean | null;
   title: string;
   subtitle: string;
   children: ReactNode;
 }
 
-export default function AuthLayout({ mode, registrationEnabled, title, subtitle, children }: AuthLayoutProps) {
+export default function AuthLayout({ mode, title, subtitle, children }: AuthLayoutProps) {
   const loginActive = mode === "login";
 
   return (
@@ -38,20 +37,13 @@ export default function AuthLayout({ mode, registrationEnabled, title, subtitle,
           >
             账号登录
           </Link>
-          {registrationEnabled ? (
-            <Link
-              className={`auth-tab${!loginActive ? " auth-tab-active" : ""}`}
-              to="/register"
-              aria-current={!loginActive ? "page" : undefined}
-            >
-              注册账号
-            </Link>
-          ) : (
-            <button className="auth-tab auth-tab-disabled" type="button" disabled>
-              <span>注册账号</span>
-              <small>{registrationEnabled === null ? "查询中" : "暂未开放"}</small>
-            </button>
-          )}
+          <Link
+            className={`auth-tab${!loginActive ? " auth-tab-active" : ""}`}
+            to="/register"
+            aria-current={!loginActive ? "page" : undefined}
+          >
+            注册账号
+          </Link>
         </nav>
 
         <div className="auth-content">{children}</div>

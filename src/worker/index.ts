@@ -51,10 +51,6 @@ async function sendVerificationEmail(env: Env['Bindings'], email: string, code: 
   if (!response.ok) console.error('Brevo transactional email rejected', response.status);
   return response.ok;
 }
-async function registrationEnabled(db: D1Database) {
-  const setting: any = await db.prepare("SELECT value FROM app_settings WHERE key='registration_enabled'").first();
-  return setting?.value === '1';
-}
 function isPublicHttpsEndpoint(value: string) {
   try {
     const url = new URL(value);
@@ -121,13 +117,12 @@ app.post('/api/auth/login', async c => {
   const cookieName = user.role === 'ADMIN' ? 'subhub_admin_session' : 'subhub_member_session';
   setCookie(c, cookieName, token, { ...cookieOptions, maxAge: age, secure: new URL(c.req.url).protocol === 'https:' }); return json(c, { role: user.role });
 });
-app.get('/api/auth/registration', async c => json(c, { enabled: await registrationEnabled(c.env.DB) }));
+app.get('/api/auth/registration', c => json(c, { enabled: true }));
 app.post('/api/auth/email-code', async c => {
   const parsed = z.object({ email: z.string().trim().email().max(254), purpose: z.enum(['REGISTER', 'RESET_PASSWORD']) }).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return json(c, { error: '请输入有效邮箱' }, 400);
   const { purpose } = parsed.data;
   const email = normalizedEmail(parsed.data.email);
-  if (purpose === 'REGISTER' && !(await registrationEnabled(c.env.DB))) return json(c, { error: '当前暂未开放注册' }, 403);
   if (!c.env.BREVO_API_KEY || !c.env.BREVO_SENDER_EMAIL) return json(c, { error: '邮箱验证码服务尚未配置，请联系管理员' }, 503);
   const ip = c.req.header('CF-Connecting-IP') || 'unknown';
   const ipHash = await sha256(`${c.env.AUTH_SECRET}:${ip}`);
@@ -173,7 +168,6 @@ async function validEmailCode(db: D1Database, secret: string, email: string, pur
   return record;
 }
 app.post('/api/auth/register', async c => {
-  if (!(await registrationEnabled(c.env.DB))) return json(c, { error: '当前暂未开放注册' }, 403);
   const parsed = z.object({ email: z.string().trim().email().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(10).max(128), rememberMe: z.boolean().optional().default(true) }).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return json(c, { error: '请检查邮箱、6 位验证码和密码（10–128 位）' }, 400);
   const email = normalizedEmail(parsed.data.email);
@@ -254,9 +248,8 @@ app.get('/api/admin/members', async c => { try { await requireAdmin(c); const r=
 app.get('/api/admin/registration', async c => {
   try {
     await requireAdmin(c);
-    const setting: any = await c.env.DB.prepare("SELECT value FROM app_settings WHERE key='registration_enabled'").first();
     const codes: any = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM registration_invites WHERE used_at IS NULL AND expires_at>?').bind(now()).first();
-    return json(c, { enabled: setting?.value === '1', activeCodes: Number(codes?.n || 0) });
+    return json(c, { enabled: true, activeCodes: Number(codes?.n || 0) });
   } catch { return json(c, { error: '无权限' }, 403); }
 });
 app.get('/api/admin/registration/codes', async c => {
@@ -285,15 +278,6 @@ app.get('/api/admin/registration/codes', async c => {
     `).bind(nowValue, pageSize, (page - 1) * pageSize).all();
     return json(c, { codes: result.results, total: Number(total?.n || 0), page, pageSize });
   } catch { return json(c, { error: '读取授权码列表失败' }, 500); }
-});
-app.patch('/api/admin/registration', async c => {
-  try {
-    await requireAdmin(c);
-    const parsed = z.object({ enabled: z.boolean() }).safeParse(await c.req.json());
-    if (!parsed.success) return json(c, { error: '设置无效' }, 400);
-    await c.env.DB.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('registration_enabled',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(parsed.data.enabled ? '1' : '0', now()).run();
-    return json(c, { enabled: parsed.data.enabled });
-  } catch { return json(c, { error: '更新注册设置失败' }, 400); }
 });
 app.post('/api/admin/registration/codes', async c => {
   try {

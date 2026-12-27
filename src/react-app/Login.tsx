@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { LoaderCircle, LockKeyhole, Mail } from "lucide-react";
 import AuthLayout from "./AuthLayout";
@@ -9,17 +9,6 @@ export default function Login() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [registrationEnabled, setRegistrationEnabled] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/auth/registration", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { enabled: false }))
-      .then((d) => { if (active) setRegistrationEnabled(Boolean(d.enabled)); })
-      .catch(() => { if (active) setRegistrationEnabled(false); });
-    return () => { active = false; };
-  }, []);
-
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -46,7 +35,6 @@ export default function Login() {
   return (
     <AuthLayout
       mode="login"
-      registrationEnabled={registrationEnabled}
       title="账号登录"
       subtitle="使用注册邮箱和密码登录 SUBHUB"
     >

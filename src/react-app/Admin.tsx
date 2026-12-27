@@ -70,7 +70,6 @@ export default function AdminClient({
   const [upstreamCount, setUpstreamCount] = useState(stats.upstreams);
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
   const [members, setMembers] = useState<Member[]>([]);
-  const [registrationEnabled, setRegistrationEnabled] = useState(false);
   const [activeCodes, setActiveCodes] = useState(0);
   const [authorizationCode, setAuthorizationCode] = useState("");
   const [authorizationCodes, setAuthorizationCodes] = useState<AuthorizationCode[]>([]);
@@ -87,9 +86,8 @@ export default function AdminClient({
 
   useEffect(() => {
     void api("/api/admin/registration").then((data) => {
-      setRegistrationEnabled(data.enabled);
       setActiveCodes(data.activeCodes);
-    }).catch(() => notify("无法读取注册设置", "error"));
+    }).catch(() => notify("无法读取授权码信息", "error"));
   }, []);
 
   function notify(message: string, kind: Notice["kind"]) {
@@ -292,14 +290,6 @@ export default function AdminClient({
     });
   }
 
-  function toggleRegistration(enabled: boolean) {
-    void runAction("registration-toggle", async () => {
-      const data = await api("/api/admin/registration", "PATCH", { enabled });
-      setRegistrationEnabled(data.enabled);
-      return enabled ? "注册入口已开放" : "注册入口已关闭";
-    });
-  }
-
   function generateAuthorizationCode() {
     void runAction("generate-authorization-code", async () => {
       const input = window.prompt("授权码开通 VIP 天数（1–3650）", "30");
@@ -459,12 +449,9 @@ export default function AdminClient({
           </div>}
 
           {tab === "注册设置" && <div className="panel registration-panel">
-            <div className="panel-title"><h3>邮箱注册与会员授权码</h3><span className={registrationEnabled ? "status-ok" : "muted"}>{registrationEnabled ? "注册开放中" : "注册已关闭"}</span></div>
-            <p className="muted">开放后，用户可通过邮箱验证码创建普通账号并自动登录；如需 VIP，用户在会员中心输入管理员发放的授权码开通或续期。授权码可设置 VIP 天数（默认 30 天），每枚仅能使用一次，生成后 7 天内有效。</p>
+            <div className="panel-title"><h3>邮箱注册与会员授权码</h3><span className="status-ok">注册开放中</span></div>
+            <p className="muted">用户可通过邮箱验证码创建普通账号并自动登录；如需 VIP，用户在会员中心输入管理员发放的授权码开通或续期。授权码可设置 VIP 天数（默认 30 天），每枚仅能使用一次，生成后 7 天内有效。</p>
             <div className="registration-actions">
-              <button className="primary-small" disabled={isBusy} onClick={() => toggleRegistration(!registrationEnabled)}>
-                {registrationEnabled ? "关闭注册入口" : "开放注册入口"}
-              </button>
               <button className="light-btn" disabled={isBusy} onClick={generateAuthorizationCode}>
                 <Plus size={16}/>{pendingAction === "generate-authorization-code" ? "生成中…" : "生成会员授权码"}
               </button>
