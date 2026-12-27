@@ -12,7 +12,7 @@ import memberAvatar from "./assets/member-avatar.webp";
 type User = { id:string; username:string; displayName:string; vip:boolean; expiresAt:string|null; trafficLimitGb:number; trafficUsedGb:number };
 type Sub = { id:string; protocol:string; token:string };
 const subTargets:Record<string,string> = { V2ray:"mixed", Clash:"clash", "Sing-box":"singbox", Shadowrocket:"mixed", "Quantumult X":"quanx" };
-const subscriptionApps = [{name:"V2ray",icon:v2rayIcon},{name:"Clash",icon:clashIcon},{name:"Sing-box",icon:singboxIcon},{name:"Shadowrocket",icon:shadowrocketIcon},{name:"Quantumult X",icon:quantumultIcon}];
+const subscriptionApps = [{name:"Clash",icon:clashIcon},{name:"V2ray",icon:v2rayIcon},{name:"Sing-box",icon:singboxIcon},{name:"Shadowrocket",icon:shadowrocketIcon},{name:"Quantumult X",icon:quantumultIcon}];
 function subscriptionUrl(protocol:string,token:string){const target=subTargets[protocol]||"mixed";return `${location.origin}/api/sub/${encodeURIComponent(token)}?target=${encodeURIComponent(target)}`}
 
 export default function MemberClient({user,subscriptions,announcements}:{user:User;subscriptions:Sub[];announcements:{id:string;title:string;content:string}[]}) {
