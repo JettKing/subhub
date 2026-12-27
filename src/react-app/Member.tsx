@@ -34,7 +34,7 @@ export default function MemberClient({user,subscriptions,announcements}:{user:Us
  <div className="sub-list">
    {subscriptionApps.map(({name,icon},i)=>{
      const s=subscriptions.find(x=>x.protocol===name);
-     return <div className="sub-row" key={name}><span className={`proto proto-${i}`}><img src={icon} alt={`${name} App 图标`}/></span><b>{name} 订阅</b>{isVip?<><span className="sub-spacer"/>{s?<><button className="copy-btn" onClick={()=>copy(s.protocol,s.token)}><Copy size={16}/>复制</button><button className="qr-btn" onClick={()=>showQr(s.protocol,s.token)}>▦</button></>:<span className="muted">未配置</span>}</>:<span className="sub-locked-label"><LockKeyhole size={14}/>开通或续期 VIP 后可查看</span>}</div>
+     return <div className="sub-row" key={name}><span className={`proto proto-${i}`}><img src={icon} alt={`${name} App 图标`}/></span><b>{name} 订阅</b>{isVip&&<><span className="sub-spacer"/>{s?<><button className="copy-btn" onClick={()=>copy(s.protocol,s.token)}><Copy size={16}/>复制</button><button className="qr-btn" onClick={()=>showQr(s.protocol,s.token)}>▦</button></>:<span className="muted">未配置</span>}</>}</div>
    })}
  </div>
  <div className="support"><Headphones/>如有问题，请联系管理员</div></section>
