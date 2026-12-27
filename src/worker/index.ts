@@ -6,7 +6,7 @@ import { z } from 'zod';
 type D1Statement = { bind(...values: unknown[]): D1Statement; first<T = any>(): Promise<T | null>; all<T = any>(): Promise<{ results: T[] }>; run(): Promise<unknown> };
 type D1Database = { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<unknown[]> };
 type AssetFetcher = { fetch(request: Request): Promise<Response> };
-type Env = { Bindings: { DB: D1Database; ASSETS: AssetFetcher; AUTH_SECRET: string } };
+type Env = { Bindings: { DB: D1Database; ASSETS: AssetFetcher; AUTH_SECRET: string; BREVO_API_KEY?: string; BREVO_SENDER_EMAIL?: string; BREVO_SENDER_NAME?: string } };
 const app = new Hono<Env>();
 const id = () => crypto.randomUUID();
 const subscriptionProtocols = ['V2ray', 'Clash', 'Sing-box', 'Shadowrocket', 'Quantumult X'];
@@ -31,6 +31,26 @@ async function sha256(value: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 }
+function normalizedEmail(value: string) { return value.trim().toLowerCase(); }
+function sessionAge(rememberMe: boolean) { return rememberMe ? 90 * 86400 : 30 * 86400; }
+async function sendVerificationEmail(env: Env['Bindings'], email: string, code: string, purpose: 'REGISTER' | 'RESET_PASSWORD') {
+  if (!env.BREVO_API_KEY || !env.BREVO_SENDER_EMAIL) return false;
+  const isReset = purpose === 'RESET_PASSWORD';
+  const subject = isReset ? 'SUBHUB 密码重设验证码' : 'SUBHUB 邮箱注册验证码';
+  const action = isReset ? '重设密码' : '完成邮箱验证';
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'accept': 'application/json', 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sender: { name: env.BREVO_SENDER_NAME || 'SUBHUB', email: env.BREVO_SENDER_EMAIL },
+      to: [{ email }], subject,
+      textContent: `您的 SUBHUB ${action}验证码是 ${code}，10 分钟内有效。请勿将验证码告诉他人。`,
+      htmlContent: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#26345b"><h2>SUBHUB ${action}</h2><p>您的验证码：</p><p style="font-size:32px;letter-spacing:8px;font-weight:700">${code}</p><p>验证码 10 分钟内有效。请勿将验证码告诉他人。</p></div>`
+    })
+  });
+  if (!response.ok) console.error('Brevo transactional email rejected', response.status);
+  return response.ok;
+}
 async function registrationEnabled(db: D1Database) {
   const setting: any = await db.prepare("SELECT value FROM app_settings WHERE key='registration_enabled'").first();
   return setting?.value === '1';
@@ -52,7 +72,7 @@ function isPublicHttpsEndpoint(value: string) {
     return false;
   }
 }
-const cookieOptions = { httpOnly: true as const, secure: true, sameSite: 'Lax' as const, path: '/', maxAge: 604800 };
+const cookieOptions = { httpOnly: true as const, secure: true, sameSite: 'Lax' as const, path: '/' };
 
 async function passwordHash(password: string, salt: string = crypto.randomUUID()) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
@@ -68,7 +88,9 @@ async function userFromSession(c: any, cookieName: string) {
   try {
     const payload = await verify(token, c.env.AUTH_SECRET, 'HS256');
     if (!payload.sub) return null;
-    return await c.env.DB.prepare('SELECT id, username, display_name AS displayName, role, vip, expires_at AS expiresAt, traffic_limit_gb AS trafficLimitGb, traffic_used_gb AS trafficUsedGb FROM users WHERE id=?').bind(payload.sub).first();
+    const user: any = await c.env.DB.prepare('SELECT id, username, email, display_name AS displayName, role, vip, expires_at AS expiresAt, traffic_limit_gb AS trafficLimitGb, traffic_used_gb AS trafficUsedGb, auth_version AS authVersion FROM users WHERE id=?').bind(payload.sub).first();
+    if (!user || Number(payload.av ?? 1) !== Number(user.authVersion ?? 1)) return null;
+    return user;
   } catch { return null; }
 }
 async function currentUser(c: any, role?: 'ADMIN' | 'MEMBER') {
@@ -86,61 +108,122 @@ async function requireAdmin(c: any) { const u: any = await currentUser(c, 'ADMIN
 app.use('/api/*', async (c, next) => { c.header('Cache-Control', 'no-store'); await next(); });
 app.get('/api/health', c => json(c, { ok: true, service: 'subhub-workers', time: now() }));
 app.post('/api/auth/login', async c => {
-  const parsed = z.object({ username: z.string().min(1), password: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
+  const parsed = z.object({ email: z.string().trim().min(1).max(254), password: z.string().min(1).max(128), rememberMe: z.boolean().optional().default(true) }).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return json(c, { error: '请求参数无效' }, 400);
-  const user: any = await c.env.DB.prepare('SELECT id,username,password_hash,role FROM users WHERE username=?').bind(parsed.data.username).first();
-  if (!user || !(await passwordVerify(parsed.data.password, user.password_hash))) return json(c, { error: '用户名或密码错误' }, 401);
-  const token = await sign({ sub: user.id, role: user.role, exp: Math.floor(Date.now()/1000) + 604800 }, c.env.AUTH_SECRET);
+  const loginId = parsed.data.email.trim();
+  const canonicalEmail = normalizedEmail(loginId);
+  let user: any = await c.env.DB.prepare('SELECT id,username,email,password_hash,role,auth_version AS authVersion FROM users WHERE lower(email)=?').bind(canonicalEmail).first();
+  // Keep existing accounts usable until their email has been added; new member accounts always use email.
+  if (!user) user = await c.env.DB.prepare('SELECT id,username,email,password_hash,role,auth_version AS authVersion FROM users WHERE username=? AND email IS NULL').bind(loginId).first();
+  if (!user || !(await passwordVerify(parsed.data.password, user.password_hash))) return json(c, { error: '邮箱或密码错误' }, 401);
+  const age = sessionAge(parsed.data.rememberMe);
+  const token = await sign({ sub: user.id, role: user.role, av: Number(user.authVersion || 1), exp: Math.floor(Date.now()/1000) + age }, c.env.AUTH_SECRET);
   const cookieName = user.role === 'ADMIN' ? 'subhub_admin_session' : 'subhub_member_session';
-  setCookie(c, cookieName, token, { ...cookieOptions, secure: new URL(c.req.url).protocol === 'https:' }); return json(c, { role: user.role });
+  setCookie(c, cookieName, token, { ...cookieOptions, maxAge: age, secure: new URL(c.req.url).protocol === 'https:' }); return json(c, { role: user.role });
 });
 app.get('/api/auth/registration', async c => json(c, { enabled: await registrationEnabled(c.env.DB) }));
+app.post('/api/auth/email-code', async c => {
+  const parsed = z.object({ email: z.string().trim().email().max(254), purpose: z.enum(['REGISTER', 'RESET_PASSWORD']) }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return json(c, { error: '请输入有效邮箱' }, 400);
+  const { purpose } = parsed.data;
+  const email = normalizedEmail(parsed.data.email);
+  if (purpose === 'REGISTER' && !(await registrationEnabled(c.env.DB))) return json(c, { error: '当前暂未开放注册' }, 403);
+  if (!c.env.BREVO_API_KEY || !c.env.BREVO_SENDER_EMAIL) return json(c, { error: '邮箱验证码服务尚未配置，请联系管理员' }, 503);
+  const ip = c.req.header('CF-Connecting-IP') || 'unknown';
+  const ipHash = await sha256(`${c.env.AUTH_SECRET}:${ip}`);
+  const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const minuteAgo = new Date(Date.now() - 60 * 1000).toISOString();
+  const [emailCount, ipCount, recent] = await Promise.all([
+    c.env.DB.prepare('SELECT COUNT(*) AS n FROM email_verification_codes WHERE email=? AND purpose=? AND requested_at>=?').bind(email, purpose, hourAgo).first<any>(),
+    c.env.DB.prepare('SELECT COUNT(*) AS n FROM email_verification_codes WHERE ip_hash=? AND requested_at>=?').bind(ipHash, hourAgo).first<any>(),
+    c.env.DB.prepare('SELECT id FROM email_verification_codes WHERE email=? AND purpose=? AND requested_at>=? LIMIT 1').bind(email, purpose, minuteAgo).first<any>()
+  ]);
+  if (recent || Number(emailCount?.n || 0) >= 5 || Number(ipCount?.n || 0) >= 20) return json(c, { error: '验证码请求过于频繁，请稍后再试' }, 429);
+  const account: any = await c.env.DB.prepare('SELECT id FROM users WHERE lower(email)=?').bind(email).first();
+  if (purpose === 'REGISTER' && account) return json(c, { error: '该邮箱已注册，请直接登录或重设密码' }, 409);
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
+  const codeId = id();
+  const requestedAt = now();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  const codeHash = await sha256(`${c.env.AUTH_SECRET}:email-code:${purpose}:${email}:${code}`);
+  await c.env.DB.prepare('DELETE FROM email_verification_codes WHERE requested_at<?').bind(hourAgo).run();
+  await c.env.DB.prepare('UPDATE email_verification_codes SET consumed_at=? WHERE email=? AND purpose=? AND consumed_at IS NULL').bind(requestedAt, email, purpose).run();
+  await c.env.DB.prepare('INSERT INTO email_verification_codes(id,email,purpose,code_hash,ip_hash,requested_at,expires_at) VALUES(?,?,?,?,?,?,?)').bind(codeId, email, purpose, codeHash, ipHash, requestedAt, expiresAt).run();
+  // Keep reset responses indistinguishable for unknown accounts, while still counting attempts for rate limiting.
+  if (purpose === 'RESET_PASSWORD' && !account) {
+    await c.env.DB.prepare('UPDATE email_verification_codes SET consumed_at=? WHERE id=?').bind(requestedAt, codeId).run();
+    return json(c, { ok: true, message: '若该邮箱已注册，验证码将发送至该邮箱。' });
+  }
+  let sent = false;
+  try { sent = await sendVerificationEmail(c.env, email, code, purpose); }
+  catch { console.error('Brevo transactional email request failed'); }
+  if (!sent) {
+    await c.env.DB.prepare('UPDATE email_verification_codes SET consumed_at=? WHERE id=? AND consumed_at IS NULL').bind(now(), codeId).run();
+    return json(c, { error: '验证码邮件发送失败，请稍后重试' }, 502);
+  }
+  return json(c, { ok: true, message: '验证码已发送，请查收邮箱。' });
+});
+async function validEmailCode(db: D1Database, secret: string, email: string, purpose: 'REGISTER' | 'RESET_PASSWORD', code: string) {
+  const record: any = await db.prepare('SELECT id,code_hash,expires_at AS expiresAt,attempts FROM email_verification_codes WHERE email=? AND purpose=? AND consumed_at IS NULL ORDER BY requested_at DESC LIMIT 1').bind(email, purpose).first();
+  const expected = await sha256(`${secret}:email-code:${purpose}:${email}:${code}`);
+  if (!record || Number(record.attempts) >= 5 || new Date(record.expiresAt).getTime() <= Date.now() || record.code_hash !== expected) {
+    if (record && Number(record.attempts) < 5) await db.prepare('UPDATE email_verification_codes SET attempts=attempts+1 WHERE id=? AND consumed_at IS NULL AND attempts<5').bind(record.id).run();
+    return null;
+  }
+  return record;
+}
 app.post('/api/auth/register', async c => {
   if (!(await registrationEnabled(c.env.DB))) return json(c, { error: '当前暂未开放注册' }, 403);
+  const parsed = z.object({ email: z.string().trim().email().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(10).max(128), rememberMe: z.boolean().optional().default(true) }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return json(c, { error: '请检查邮箱、6 位验证码和密码（10–128 位）' }, 400);
+  const email = normalizedEmail(parsed.data.email);
   const ip = c.req.header('CF-Connecting-IP') || 'unknown';
   const ipHash = await sha256(`${c.env.AUTH_SECRET}:${ip}`);
   const windowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-  await c.env.DB.prepare('DELETE FROM registration_attempts WHERE attempted_at < ?').bind(windowStart).run();
+  await c.env.DB.prepare('DELETE FROM registration_attempts WHERE attempted_at<?').bind(windowStart).run();
   const recent: any = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM registration_attempts WHERE ip_hash=? AND attempted_at>=?').bind(ipHash, windowStart).first();
   if (Number(recent?.n || 0) >= 5) return json(c, { error: '尝试次数过多，请 15 分钟后再试' }, 429);
   await c.env.DB.prepare('INSERT INTO registration_attempts(ip_hash,attempted_at) VALUES(?,?)').bind(ipHash, now()).run();
-
-  const parsed = z.object({
-    authorizationCode: z.string().trim().min(12).max(80),
-    username: z.string().trim().min(3).max(32).regex(/^[a-zA-Z0-9_.-]+$/),
-    displayName: z.string().trim().max(30).optional().default(''),
-    password: z.string().min(10).max(128),
-    website: z.string().max(0).optional().default(''),
-  }).safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return json(c, { error: '请检查注册信息：用户名须为 3–32 位字母、数字或 ._-，密码至少 10 位' }, 400);
-  if (parsed.data.website) return json(c, { error: '注册失败，请稍后重试' }, 400);
-
-  const codeHash = await sha256(parsed.data.authorizationCode.toUpperCase());
-  const checkedAt = now();
-  const authorization: any = await c.env.DB.prepare('SELECT duration_days AS durationDays FROM registration_invites WHERE code_hash=? AND used_at IS NULL AND expires_at>?').bind(codeHash, checkedAt).first();
-  if (!authorization) return json(c, { error: '授权码无效、已使用或已过期' }, 400);
+  const existing: any = await c.env.DB.prepare('SELECT id FROM users WHERE lower(email)=?').bind(email).first();
+  if (existing) return json(c, { error: '该邮箱已注册，请直接登录或重设密码' }, 409);
+  const challenge = await validEmailCode(c.env.DB, c.env.AUTH_SECRET, email, 'REGISTER', parsed.data.code);
+  if (!challenge) return json(c, { error: '验证码无效或已过期，请重新获取' }, 400);
+  const claimToken = id();
+  const claimedAt = now();
   const hashedPassword = await passwordHash(parsed.data.password);
-  const createdAt = now();
-  const expiresAt = new Date(new Date(createdAt).getTime() + Number(authorization.durationDays) * 86400000).toISOString();
   const uid = id();
-  const username = parsed.data.username.toLowerCase();
-  const displayName = parsed.data.displayName || username;
+  const displayName = email.split('@')[0].slice(0, 30) || '会员';
   try {
     const results: any[] = await c.env.DB.batch([
-      c.env.DB.prepare('UPDATE registration_invites SET used_at=?,used_by=? WHERE code_hash=? AND used_at IS NULL AND expires_at>?').bind(createdAt, uid, codeHash, createdAt),
-      c.env.DB.prepare("INSERT INTO users(id,username,password_hash,display_name,role,vip,expires_at) SELECT ?,?,?,?,'MEMBER',1,? WHERE EXISTS(SELECT 1 FROM registration_invites WHERE code_hash=? AND used_at=? AND used_by=?)").bind(uid, username, hashedPassword, displayName, expiresAt, codeHash, createdAt, uid),
+      c.env.DB.prepare('UPDATE email_verification_codes SET consumed_at=?,consume_token=? WHERE id=? AND consumed_at IS NULL AND expires_at>? AND attempts<5').bind(claimedAt, claimToken, challenge.id, claimedAt),
+      c.env.DB.prepare("INSERT INTO users(id,username,email,password_hash,display_name,role,vip,auth_version) SELECT ?,?,?,?,?, 'MEMBER',0,1 WHERE EXISTS(SELECT 1 FROM email_verification_codes WHERE id=? AND email=? AND purpose='REGISTER' AND consume_token=?)").bind(uid, email, email, hashedPassword, displayName, challenge.id, email, claimToken),
       ...subscriptionProtocols.map(protocol => c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) SELECT ?,id,?,? FROM users WHERE id=?').bind(id(), protocol, newSubscriptionToken(), uid)),
     ]);
-    if (Number(results[0]?.meta?.changes || 0) !== 1 || Number(results[1]?.meta?.changes || 0) !== 1) {
-      return json(c, { error: '授权码无效、已使用或已过期' }, 400);
-    }
+    if (Number(results[0]?.meta?.changes || 0) !== 1 || Number(results[1]?.meta?.changes || 0) !== 1) return json(c, { error: '验证码无效或已过期，请重新获取' }, 400);
   } catch (error) {
-    console.error('Registration transaction failed', error);
-    return json(c, { error: '注册失败，用户名可能已被使用' }, 400);
+    console.error('Email registration failed', error);
+    return json(c, { error: '注册失败，请检查邮箱是否已注册后重试' }, 400);
   }
-  const token = await sign({ sub: uid, role: 'MEMBER', exp: Math.floor(Date.now()/1000) + 604800 }, c.env.AUTH_SECRET);
-  setCookie(c, 'subhub_member_session', token, { ...cookieOptions, secure: new URL(c.req.url).protocol === 'https:' });
+  const age = sessionAge(parsed.data.rememberMe);
+  const token = await sign({ sub: uid, role: 'MEMBER', av: 1, exp: Math.floor(Date.now()/1000) + age }, c.env.AUTH_SECRET);
+  setCookie(c, 'subhub_member_session', token, { ...cookieOptions, maxAge: age, secure: new URL(c.req.url).protocol === 'https:' });
   return json(c, { ok: true, role: 'MEMBER' }, 201);
+});
+app.post('/api/auth/reset-password', async c => {
+  const parsed = z.object({ email: z.string().trim().email().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(10).max(128) }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return json(c, { error: '请检查邮箱、6 位验证码和新密码（10–128 位）' }, 400);
+  const email = normalizedEmail(parsed.data.email);
+  const challenge = await validEmailCode(c.env.DB, c.env.AUTH_SECRET, email, 'RESET_PASSWORD', parsed.data.code);
+  if (!challenge) return json(c, { error: '验证码无效或已过期，请重新获取' }, 400);
+  const claimToken = id();
+  const claimedAt = now();
+  const hashedPassword = await passwordHash(parsed.data.password);
+  const results: any[] = await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE email_verification_codes SET consumed_at=?,consume_token=? WHERE id=? AND consumed_at IS NULL AND expires_at>? AND attempts<5').bind(claimedAt, claimToken, challenge.id, claimedAt),
+    c.env.DB.prepare("UPDATE users SET password_hash=?,auth_version=auth_version+1,updated_at=? WHERE lower(email)=? AND EXISTS(SELECT 1 FROM email_verification_codes WHERE id=? AND purpose='RESET_PASSWORD' AND consume_token=?)").bind(hashedPassword, claimedAt, email, challenge.id, claimToken),
+  ]);
+  if (Number(results[0]?.meta?.changes || 0) !== 1 || Number(results[1]?.meta?.changes || 0) !== 1) return json(c, { error: '无法重设密码，请重新获取验证码' }, 400);
+  return json(c, { ok: true });
 });
 app.post('/api/auth/logout', async c => {
   const parsed = z.object({ role: z.enum(['ADMIN', 'MEMBER']) }).safeParse(await c.req.json().catch(() => null));
@@ -301,6 +384,28 @@ app.get('/api/member/data', async c => {
   } catch {
     return json(c, { error: '未登录' }, 401);
   }
+});
+app.post('/api/member/activate-authorization', async c => {
+  try {
+    const user: any = await requireUser(c);
+    const parsed = z.object({ authorizationCode: z.string().trim().min(12).max(80) }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return json(c, { error: '请输入有效授权码' }, 400);
+    const codeHash = await sha256(parsed.data.authorizationCode.toUpperCase());
+    const checkedAt = now();
+    const invite: any = await c.env.DB.prepare('SELECT duration_days AS durationDays FROM registration_invites WHERE code_hash=? AND used_at IS NULL AND expires_at>?').bind(codeHash, checkedAt).first();
+    if (!invite) return json(c, { error: '授权码无效、已使用或已过期' }, 400);
+    const existing: any = await c.env.DB.prepare('SELECT expires_at AS expiresAt FROM users WHERE id=?').bind(user.id).first();
+    const previousExpiry = existing?.expiresAt ? new Date(existing.expiresAt) : null;
+    const startsAt = previousExpiry && previousExpiry.getTime() > Date.now() ? previousExpiry : new Date();
+    const expiresAt = new Date(startsAt.getTime() + Number(invite.durationDays) * 86400000).toISOString();
+    const claimToken = id();
+    const results: any[] = await c.env.DB.batch([
+      c.env.DB.prepare('UPDATE registration_invites SET used_at=?,used_by=?,used_token=? WHERE code_hash=? AND used_at IS NULL AND expires_at>?').bind(checkedAt, user.id, claimToken, codeHash, checkedAt),
+      c.env.DB.prepare('UPDATE users SET vip=1,expires_at=?,updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM registration_invites WHERE code_hash=? AND used_token=? AND used_by=?)').bind(expiresAt, checkedAt, user.id, codeHash, claimToken, user.id),
+    ]);
+    if (Number(results[0]?.meta?.changes || 0) !== 1 || Number(results[1]?.meta?.changes || 0) !== 1) return json(c, { error: '授权码已被使用，请重新检查' }, 400);
+    return json(c, { ok: true, expiresAt });
+  } catch { return json(c, { error: '激活失败，请先登录并检查授权码' }, 400); }
 });
 app.patch('/api/member/profile', async c => { try { const u:any=await requireUser(c); const {displayName}=z.object({displayName:z.string().min(1).max(30)}).parse(await c.req.json()); await c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(displayName,now(),u.id).run(); return json(c,{ok:true}); } catch { return json(c,{error:'更新失败'},400); } });
 app.post('/api/member/reset', async c => { try { const u:any=await requireUser(c); const stmts=[c.env.DB.prepare('DELETE FROM subscriptions WHERE user_id=?').bind(u.id),...subscriptionProtocols.map(protocol=>c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) VALUES(?,?,?,?)').bind(id(),u.id,protocol,newSubscriptionToken()))]; await c.env.DB.batch(stmts); return json(c,{ok:true}); } catch { return json(c,{error:'重置失败'},400); } });

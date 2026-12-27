@@ -459,8 +459,8 @@ export default function AdminClient({
           </div>}
 
           {tab === "注册设置" && <div className="panel registration-panel">
-            <div className="panel-title"><h3>会员授权码注册</h3><span className={registrationEnabled ? "status-ok" : "muted"}>{registrationEnabled ? "注册开放中" : "注册已关闭"}</span></div>
-            <p className="muted">开放注册后，用户可凭授权码注册并立即开通 VIP；VIP 有效期从注册成功时开始计算。授权码可设置 VIP 天数（默认 30 天），每枚仅能使用一次，生成后 7 天内有效。</p>
+            <div className="panel-title"><h3>邮箱注册与会员授权码</h3><span className={registrationEnabled ? "status-ok" : "muted"}>{registrationEnabled ? "注册开放中" : "注册已关闭"}</span></div>
+            <p className="muted">开放后，用户可通过邮箱验证码创建普通账号并自动登录；如需 VIP，用户在会员中心输入管理员发放的授权码开通或续期。授权码可设置 VIP 天数（默认 30 天），每枚仅能使用一次，生成后 7 天内有效。</p>
             <div className="registration-actions">
               <button className="primary-small" disabled={isBusy} onClick={() => toggleRegistration(!registrationEnabled)}>
                 {registrationEnabled ? "关闭注册入口" : "开放注册入口"}
