@@ -363,7 +363,7 @@ export default function AdminClient({
                 disabled={isBusy}
                 onClick={() => void runAction("load-members", loadMembers)}
               >
-                <RefreshCw size={14} />{pendingAction === "load-members" ? "加载中…" : "刷新"}
+                <RefreshCw size={14} />{pendingAction === "load-members" ? "加载中…" : "刷新数据"}
               </button>
             </div>
             <div className="toolbar">
