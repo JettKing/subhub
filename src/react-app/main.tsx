@@ -10,7 +10,7 @@ import './style.css';
 
 const pageTitles: Record<string, string> = {
   '/': 'SUBHUB · 会员订阅管理',
-  '/login': 'SUBHUB · 登录',
+  '/login': 'SUBHUB · 登录账号',
   '/register': 'SUBHUB · 注册账号',
   '/forgot-password': 'SUBHUB · 找回密码',
   '/admin': 'SUBHUB · 管理后台',
