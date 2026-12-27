@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-type AuthMode = "login" | "register";
+type AuthMode = "login" | "register" | "recovery";
 
 interface AuthLayoutProps {
   mode: AuthMode;
@@ -12,6 +12,7 @@ interface AuthLayoutProps {
 
 export default function AuthLayout({ mode, title, subtitle, children }: AuthLayoutProps) {
   const loginActive = mode === "login";
+  const registerActive = mode === "register";
 
   return (
     <main className="auth-page">
@@ -38,9 +39,9 @@ export default function AuthLayout({ mode, title, subtitle, children }: AuthLayo
             账号登录
           </Link>
           <Link
-            className={`auth-tab${!loginActive ? " auth-tab-active" : ""}`}
+            className={`auth-tab${registerActive ? " auth-tab-active" : ""}`}
             to="/register"
-            aria-current={!loginActive ? "page" : undefined}
+            aria-current={registerActive ? "page" : undefined}
           >
             注册账号
           </Link>
