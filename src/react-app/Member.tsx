@@ -29,7 +29,24 @@ export default function MemberClient({user,subscriptions,announcements}:{user:Us
  <section className="member-profile glass"><div className="avatar"><img src={memberAvatar} alt="会员头像"/></div><div className="profile-info"><div className="name-row">{editing?<><input value={name} onChange={e=>setName(e.target.value)}/><button className="icon-btn" onClick={rename}><Check/></button><button className="icon-btn" onClick={()=>setEditing(false)}><X/></button></>:<><h2>{user.displayName}</h2><button className="icon-btn" onClick={()=>setEditing(true)}><Pencil size={15}/></button></>}{isVip?<span className="vip"><Crown size={14}/> VIP</span>:<span className="muted">普通账号</span>}</div><p>剩余流量：<strong>无限制流量</strong></p><p>到期时间：{user.expiresAt?new Date(user.expiresAt).toLocaleDateString("zh-CN"):"未开通"}{isVip?`（剩余 ${days} 天）`:""}</p></div>
  <div className="profile-actions"><button className="light-btn" onClick={reset}><RefreshCw/>重置订阅</button><button className="light-btn" onClick={()=>setNotice("请通过登录页的“忘记密码”入口重设密码")}><LockKeyhole/>修改密码</button></div></section>
  <form className="activation-panel glass" onSubmit={activate}><div><h3>会员授权码</h3><p className="muted">注册邮箱用于登录；输入管理员发放的授权码即可开通或续期 VIP。</p></div><div className="activation-controls"><input required value={authorizationCode} onChange={e=>setAuthorizationCode(e.target.value)} placeholder="输入会员授权码" autoComplete="off" maxLength={80}/><button className="primary-small" disabled={activating}>{activating?"验证中…":"激活 VIP"}</button></div></form>
- <section className="subscription glass"><h3>🔗 订阅链接 <small>（支持以下 5 种格式）</small></h3><div className="sub-list">{subscriptionApps.map(({name,icon},i)=>{const s=subscriptions.find(x=>x.protocol===name);return <div className="sub-row" key={name}><span className={`proto proto-${i}`}><img src={icon} alt={`${name} App 图标`}/></span><b>{name} 订阅</b><span className="sub-spacer"/>{s?<><button className="copy-btn" onClick={()=>copy(s.protocol,s.token)}><Copy size={16}/>复制</button><button className="qr-btn" onClick={()=>showQr(s.protocol,s.token)}>▦</button></>:<span className="muted">未配置</span>}</div>})}</div>
+ <section className="subscription glass">
+ <h3>🔗 订阅链接 <small>（支持以下 5 种格式）</small></h3>
+ {isVip ? (
+   <div className="sub-list">
+     {subscriptionApps.map(({name,icon},i)=>{
+       const s=subscriptions.find(x=>x.protocol===name);
+       return <div className="sub-row" key={name}><span className={`proto proto-${i}`}><img src={icon} alt={`${name} App 图标`}/></span><b>{name} 订阅</b><span className="sub-spacer"/>{s?<><button className="copy-btn" onClick={()=>copy(s.protocol,s.token)}><Copy size={16}/>复制</button><button className="qr-btn" onClick={()=>showQr(s.protocol,s.token)}>▦</button></>:<span className="muted">未配置</span>}</div>
+     })}
+   </div>
+ ) : (
+   <div className="subscription-locked" role="status">
+     <LockKeyhole size={20}/>
+     <div>
+       <strong>开通或续期 VIP 后即可使用订阅链接</strong>
+       <p>输入会员授权码激活后，五种客户端订阅格式会显示在这里。</p>
+     </div>
+   </div>
+ )}
  <div className="support"><Headphones/>如有问题，请联系管理员</div></section>
  {announcements.length>0&&<section className="glass announcements"><h3>系统公告</h3>{announcements.map(a=><div key={a.id}><b>{a.title}</b><p>{a.content}</p></div>)}</section>}
  {notice&&<div className="toast">{notice}</div>}{qr&&<div className="modal-backdrop" onClick={()=>setQr(null)}><div className="qr-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setQr(null)}>×</button><h3>扫描订阅二维码</h3><img src={qr}/></div></div>}
