@@ -50,7 +50,6 @@ export default function AuthLayout({ mode, title, subtitle, children }: AuthLayo
         <div className="auth-content">{children}</div>
         <p className="auth-card-footer">邮箱验证 · 安全会话</p>
       </section>
-      <p className="auth-page-footer">SUBHUB</p>
     </main>
   );
 }
