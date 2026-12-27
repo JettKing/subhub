@@ -174,3 +174,14 @@ td{color:#34445d}
 /* Secondary, outlined style for the not-yet-connected authorization purchase button. */
 .purchase-code-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 13px;border:1px solid #d7e0ee;border-radius:13px;color:#3f5f91;font-size:12px;font-weight:700;white-space:nowrap;background:#fff;box-shadow:0 2px 7px rgba(28,48,82,.05);transition:background .2s,border-color .2s}
 .purchase-code-btn:hover{border-color:#c5d2e4;background:#f5f8fc}
+
+
+/* Member password-change dialog. */
+.password-modal{width:min(100%,400px);padding:24px 20px;text-align:left}
+.password-modal h3{margin:0 0 18px;text-align:center}
+.password-modal .password-change-form{display:grid;gap:13px}
+.password-change-form label{display:grid;gap:6px;color:#455570;font-size:12px;font-weight:700;text-align:left}
+.password-change-form input{width:100%;min-width:0;min-height:46px;padding:11px 12px;border:1px solid #d9e2ee;border-radius:12px;outline:none;color:var(--ink);font-size:16px;background:#fff}
+.password-change-form input:focus{border-color:#7da2ea;box-shadow:0 0 0 3px rgba(53,110,224,.10)}
+.password-change-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
+.password-message{margin:0;padding:9px 11px;border-radius:10px;color:#a43b50;font-size:12px;background:#fff0f2}

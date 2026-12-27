@@ -394,6 +394,43 @@ app.post('/api/member/activate-authorization', async c => {
     return json(c, { ok: true, expiresAt });
   } catch { return json(c, { error: '激活失败，请先登录并检查授权码' }, 400); }
 });
+app.post('/api/member/change-password', async c => {
+  try {
+    const user: any = await requireUser(c);
+    const parsed = z.object({ currentPassword: z.string().min(1).max(128), newPassword: z.string().min(10).max(128) }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return json(c, { error: '请输入当前密码和 10–128 位新密码' }, 400);
+    const account: any = await c.env.DB.prepare('SELECT password_hash AS passwordHash, auth_version AS authVersion FROM users WHERE id=? AND role=?').bind(user.id, 'MEMBER').first();
+    if (!account || !(await passwordVerify(parsed.data.currentPassword, account.passwordHash))) return json(c, { error: '当前密码不正确' }, 400);
+    if (await passwordVerify(parsed.data.newPassword, account.passwordHash)) return json(c, { error: '新密码不能与当前密码相同' }, 400);
+
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    let session: any = null;
+    for (const cookieName of ['subhub_member_session', 'subhub_session']) {
+      const token = getCookie(c, cookieName);
+      if (!token) continue;
+      try {
+        const payload: any = await verify(token, c.env.AUTH_SECRET, 'HS256');
+        if (payload.sub === user.id && payload.role === 'MEMBER' && Number(payload.exp || 0) > nowSeconds) { session = payload; break; }
+      } catch { /* Try the next supported member-session cookie. */ }
+    }
+    if (!session) return json(c, { error: '登录状态已失效，请重新登录' }, 401);
+
+    const nextAuthVersion = Number(account.authVersion ?? 1) + 1;
+    const hashedPassword = await passwordHash(parsed.data.newPassword);
+    const result: any = await c.env.DB.prepare('UPDATE users SET password_hash=?,auth_version=?,updated_at=? WHERE id=? AND role=? AND password_hash=?').bind(hashedPassword, nextAuthVersion, now(), user.id, 'MEMBER', account.passwordHash).run();
+    if (Number(result?.meta?.changes || 0) !== 1) return json(c, { error: '账户信息已变化，请重新登录后再试' }, 409);
+
+    const expiresAt = Number(session.exp);
+    const remaining = Math.max(1, expiresAt - nowSeconds);
+    const renewedSession = await sign({ sub: user.id, role: 'MEMBER', av: nextAuthVersion, exp: expiresAt }, c.env.AUTH_SECRET);
+    setCookie(c, 'subhub_member_session', renewedSession, { ...cookieOptions, maxAge: remaining, secure: new URL(c.req.url).protocol === 'https:' });
+    return json(c, { ok: true });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'UNAUTHORIZED') return json(c, { error: '请先登录' }, 401);
+    console.error('Member password change failed', error);
+    return json(c, { error: '修改密码失败，请稍后重试' }, 500);
+  }
+});
 app.patch('/api/member/profile', async c => { try { const u:any=await requireUser(c); const {displayName}=z.object({displayName:z.string().min(1).max(30)}).parse(await c.req.json()); await c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(displayName,now(),u.id).run(); return json(c,{ok:true}); } catch { return json(c,{error:'更新失败'},400); } });
 app.post('/api/member/reset', async c => { try { const u:any=await requireUser(c); const stmts=[c.env.DB.prepare('DELETE FROM subscriptions WHERE user_id=?').bind(u.id),...subscriptionProtocols.map(protocol=>c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) VALUES(?,?,?,?)').bind(id(),u.id,protocol,newSubscriptionToken()))]; await c.env.DB.batch(stmts); return json(c,{ok:true}); } catch { return json(c,{error:'重置失败'},400); } });
 app.get('/api/sub/:token', async c => {
