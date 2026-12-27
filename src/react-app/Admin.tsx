@@ -43,7 +43,7 @@ type AuthorizationCode = {
   createdBy: string | null;
   usedBy: string | null;
 };
-type Notice = { message: string; kind: "success" | "error" | "deleted" };
+type Notice = { message: string; kind: "success" | "error" | "deleted" | "published" };
 type ActionResult = false | string | void;
 
 function formatDateTime(value: string | null) {
@@ -286,7 +286,7 @@ export default function AdminClient({
       const created = await api("/api/admin/announcements", "POST", { title, content });
       setAnnouncements((current) => [created, ...current]);
       return "公告已发布";
-    });
+    }, undefined, "published");
   }
 
   function editAnnouncement(announcement: Announcement) {
