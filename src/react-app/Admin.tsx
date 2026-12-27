@@ -473,10 +473,10 @@ export default function AdminClient({
                   {announcement.title && <b>{announcement.title}</b>}<p>{announcement.content}</p>
                 </div>
                 <div className="announcement-actions">
-                  <button className="text-btn" disabled={isBusy} onClick={() => editAnnouncement(announcement)}>
+                  <button className="announcement-action-btn edit" disabled={isBusy} onClick={() => editAnnouncement(announcement)}>
                     <Pencil size={14} />{pendingAction === `edit-announcement-${announcement.id}` ? "保存中…" : "编辑"}
                   </button>
-                  <button className="text-btn danger" disabled={isBusy} onClick={() => deleteAnnouncement(announcement)}>
+                  <button className="announcement-action-btn delete" disabled={isBusy} onClick={() => deleteAnnouncement(announcement)}>
                     <Trash2 size={14} />{pendingAction === `delete-announcement-${announcement.id}` ? "删除中…" : "删除"}
                   </button>
                 </div>
