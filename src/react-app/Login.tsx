@@ -98,7 +98,6 @@ export default function Login() {
       <div className="auth-bottom-links">
         <Link to="/forgot-password">忘记密码？</Link>
       </div>
-      <p className="auth-legacy-note">管理员账号仍可使用原用户名登录</p>
     </AuthLayout>
   );
 }
