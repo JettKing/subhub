@@ -353,11 +353,11 @@ export default function AdminClient({
             <div className="dash-grid">
               <div className="panel chart-panel">
                 <div className="panel-title"><h3>SUBHUB 管理后台</h3></div>
-                <p className="muted">在此管理会员账户、上游节点和系统公告。</p>
+                <p className="muted">在此管理会员账户、上游节点、系统公告和注册设置。</p>
               </div>
               <div className="panel quick-panel">
                 <h3>快捷操作</h3>
-                {[["会员管理", Users], ["上游管理", Server], ["公告管理", Megaphone]].map(([label, Icon]: any) => (
+                {[["会员管理", Users], ["上游管理", Server], ["公告管理", Megaphone], ["注册设置", KeyRound]].map(([label, Icon]: any) => (
                   <button key={label} className="quick-btn" onClick={() => changeTab(label)}>
                     <Icon size={16} />{label}
                   </button>
