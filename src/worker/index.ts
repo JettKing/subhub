@@ -168,9 +168,10 @@ async function validEmailCode(db: D1Database, secret: string, email: string, pur
   return record;
 }
 app.post('/api/auth/register', async c => {
-  const parsed = z.object({ email: z.string().trim().email().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(10).max(128), rememberMe: z.boolean().optional().default(true) }).safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return json(c, { error: '请检查邮箱、6 位验证码和密码（10–128 位）' }, 400);
+  const parsed = z.object({ username: z.string().trim().min(3).max(30).regex(/^\S+$/u), email: z.string().trim().email().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(10).max(128), rememberMe: z.boolean().optional().default(true) }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return json(c, { error: '用户名须为 3–30 个字符且不能含空格，并请检查邮箱、验证码和密码' }, 400);
   const email = normalizedEmail(parsed.data.email);
+  const username = parsed.data.username;
   const ip = c.req.header('CF-Connecting-IP') || 'unknown';
   const ipHash = await sha256(`${c.env.AUTH_SECRET}:${ip}`);
   const windowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
@@ -180,23 +181,25 @@ app.post('/api/auth/register', async c => {
   await c.env.DB.prepare('INSERT INTO registration_attempts(ip_hash,attempted_at) VALUES(?,?)').bind(ipHash, now()).run();
   const existing: any = await c.env.DB.prepare('SELECT id FROM users WHERE lower(email)=?').bind(email).first();
   if (existing) return json(c, { error: '该邮箱已注册，请直接登录或重设密码' }, 409);
+  const existingUsername: any = await c.env.DB.prepare('SELECT id FROM users WHERE username=?').bind(username).first();
+  if (existingUsername) return json(c, { error: '该用户名已被使用，请换一个用户名' }, 409);
   const challenge = await validEmailCode(c.env.DB, c.env.AUTH_SECRET, email, 'REGISTER', parsed.data.code);
   if (!challenge) return json(c, { error: '验证码无效或已过期，请重新获取' }, 400);
   const claimToken = id();
   const claimedAt = now();
   const hashedPassword = await passwordHash(parsed.data.password);
   const uid = id();
-  const displayName = email.split('@')[0].slice(0, 30) || '会员';
+  const displayName = username;
   try {
     const results: any[] = await c.env.DB.batch([
       c.env.DB.prepare('UPDATE email_verification_codes SET consumed_at=?,consume_token=? WHERE id=? AND consumed_at IS NULL AND expires_at>? AND attempts<5').bind(claimedAt, claimToken, challenge.id, claimedAt),
-      c.env.DB.prepare("INSERT INTO users(id,username,email,password_hash,display_name,role,vip,auth_version) SELECT ?,?,?,?,?, 'MEMBER',0,1 WHERE EXISTS(SELECT 1 FROM email_verification_codes WHERE id=? AND email=? AND purpose='REGISTER' AND consume_token=?)").bind(uid, email, email, hashedPassword, displayName, challenge.id, email, claimToken),
+      c.env.DB.prepare("INSERT INTO users(id,username,email,password_hash,display_name,role,vip,auth_version) SELECT ?,?,?,?,?, 'MEMBER',0,1 WHERE EXISTS(SELECT 1 FROM email_verification_codes WHERE id=? AND email=? AND purpose='REGISTER' AND consume_token=?)").bind(uid, username, email, hashedPassword, displayName, challenge.id, email, claimToken),
       ...subscriptionProtocols.map(protocol => c.env.DB.prepare('INSERT INTO subscriptions(id,user_id,protocol,token) SELECT ?,id,?,? FROM users WHERE id=?').bind(id(), protocol, newSubscriptionToken(), uid)),
     ]);
     if (Number(results[0]?.meta?.changes || 0) !== 1 || Number(results[1]?.meta?.changes || 0) !== 1) return json(c, { error: '验证码无效或已过期，请重新获取' }, 400);
   } catch (error) {
     console.error('Email registration failed', error);
-    return json(c, { error: '注册失败，请检查邮箱是否已注册后重试' }, 400);
+    return json(c, { error: '注册失败，请检查用户名或邮箱是否已使用后重试' }, 400);
   }
   const age = sessionAge(parsed.data.rememberMe);
   const token = await sign({ sub: uid, role: 'MEMBER', av: 1, exp: Math.floor(Date.now()/1000) + age }, c.env.AUTH_SECRET);

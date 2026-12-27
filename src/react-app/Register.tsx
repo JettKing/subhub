@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { LoaderCircle, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
+import { LoaderCircle, LockKeyhole, Mail, ShieldCheck, UserRound } from "lucide-react";
 import AuthLayout from "./AuthLayout";
 
 export default function Register() {
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -52,7 +53,7 @@ export default function Register() {
       const r = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code, password, rememberMe }),
+        body: JSON.stringify({ username: username.trim(), email, code, password, rememberMe }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -71,9 +72,27 @@ export default function Register() {
     <AuthLayout
       mode="register"
       title="注册账号"
-      subtitle="验证邮箱后，设置密码即可创建账号"
+      subtitle="填写用户名、邮箱和密码，并验证邮箱即可创建账号"
     >
       <form className="auth-form" onSubmit={submit}>
+          <label className="auth-field-group">
+            <span className="auth-field-label">用户名</span>
+            <span className="field">
+              <UserRound size={19} aria-hidden="true" />
+              <input
+                required
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value.slice(0, 30))}
+                placeholder="3–30 个字符，不含空格"
+                autoComplete="username"
+                minLength={3}
+                maxLength={30}
+                pattern="\S{3,30}"
+              />
+            </span>
+          </label>
+
           <label className="auth-field-group">
             <span className="auth-field-label">邮箱地址</span>
             <span className="field">
