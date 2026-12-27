@@ -43,7 +43,7 @@ type AuthorizationCode = {
   createdBy: string | null;
   usedBy: string | null;
 };
-type Notice = { message: string; kind: "success" | "error" };
+type Notice = { message: string; kind: "success" | "error" | "deleted" };
 type ActionResult = false | string | void;
 
 function formatDateTime(value: string | null) {
@@ -125,6 +125,7 @@ export default function AdminClient({
     name: string,
     operation: () => Promise<ActionResult>,
     defaultSuccessMessage?: string,
+    successKind: Notice["kind"] = "success",
   ) {
     if (pendingAction !== null) return;
     setPendingAction(name);
@@ -132,7 +133,7 @@ export default function AdminClient({
       const result = await operation();
       if (result === false) return;
       const message = typeof result === "string" ? result : defaultSuccessMessage;
-      if (message) notify(message, "success");
+      if (message) notify(message, successKind);
     } catch (error) {
       const message = error instanceof TypeError
         ? "网络连接失败，请检查网络后重试"
@@ -313,7 +314,7 @@ export default function AdminClient({
       await api(`/api/admin/announcements/${encodeURIComponent(announcement.id)}`, "DELETE");
       setAnnouncements((current) => current.filter((item) => item.id !== announcement.id));
       return "公告已删除";
-    });
+    }, undefined, "deleted");
   }
 
   function generateAuthorizationCode() {
@@ -539,7 +540,7 @@ export default function AdminClient({
       </section>
 
       {notice && <div className={`toast ${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
-        {notice.kind === "error" ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+        {notice.kind === "error" ? <AlertCircle size={18} /> : notice.kind === "deleted" ? <Trash2 size={18} /> : <CheckCircle2 size={18} />}
         <span>{notice.message}</span>
       </div>}
     </main>
