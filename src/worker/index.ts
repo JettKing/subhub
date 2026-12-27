@@ -353,7 +353,7 @@ app.delete('/api/admin/upstreams/:id', async c => {
     return json(c, { error: '删除上游失败' }, 400);
   }
 });
-app.post('/api/admin/announcements', async c => { try { await requireAdmin(c); const b=z.object({title:z.string().min(1),content:z.string().min(1)}).parse(await c.req.json()); const aid=id(); await c.env.DB.prepare('INSERT INTO announcements(id,title,content) VALUES(?,?,?)').bind(aid,b.title,b.content).run(); return json(c,{id:aid,...b,published:true}); } catch { return json(c,{error:'发布失败'},400); } });
+app.post('/api/admin/announcements', async c => { try { await requireAdmin(c); const b=z.object({title:z.string().trim().optional().default(''),content:z.string().trim().min(1)}).parse(await c.req.json()); const aid=id(); await c.env.DB.prepare('INSERT INTO announcements(id,title,content) VALUES(?,?,?)').bind(aid,b.title,b.content).run(); return json(c,{id:aid,...b,published:true}); } catch { return json(c,{error:'发布失败'},400); } });
 app.get('/api/member/data', async c => {
   try {
     const u: any = await requireUser(c);

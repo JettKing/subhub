@@ -273,10 +273,9 @@ export default function AdminClient({
 
   function publishAnnouncement() {
     void runAction("publish-announcement", async () => {
-      const titleInput = window.prompt("公告标题");
+      const titleInput = window.prompt("公告标题（选填，留空则不显示）");
       if (titleInput === null) return false;
       const title = titleInput.trim();
-      if (!title) throw new Error("请输入公告标题");
 
       const contentInput = window.prompt("公告内容");
       if (contentInput === null) return false;
@@ -442,7 +441,7 @@ export default function AdminClient({
             <p className="muted">公告发布后会显示在会员中心。</p>
             {announcements.map((announcement) => (
               <div key={announcement.id}>
-                <b>{announcement.title}</b><p>{announcement.content}</p>
+                {announcement.title && <b>{announcement.title}</b>}<p>{announcement.content}</p>
               </div>
             ))}
           </div>}
