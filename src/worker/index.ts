@@ -353,7 +353,62 @@ app.delete('/api/admin/upstreams/:id', async c => {
     return json(c, { error: '删除上游失败' }, 400);
   }
 });
-app.post('/api/admin/announcements', async c => { try { await requireAdmin(c); const b=z.object({title:z.string().trim().optional().default(''),content:z.string().trim().min(1)}).parse(await c.req.json()); const aid=id(); await c.env.DB.prepare('INSERT INTO announcements(id,title,content) VALUES(?,?,?)').bind(aid,b.title,b.content).run(); return json(c,{id:aid,...b,published:true}); } catch { return json(c,{error:'发布失败'},400); } });
+const announcementSchema = z.object({ title: z.string().trim().optional(), content: z.string().trim().min(1) });
+async function requireAnnouncementAdmin(c: any) {
+  try {
+    return await requireAdmin(c);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'UNAUTHORIZED' && await currentUser(c)) throw new Error('FORBIDDEN');
+    throw error;
+  }
+}
+function announcementError(c: any, error: unknown, message: string) {
+  if (error instanceof Error && error.message === 'UNAUTHORIZED') return json(c, { error: '请先登录' }, 401);
+  if (error instanceof Error && error.message === 'FORBIDDEN') return json(c, { error: '无权限' }, 403);
+  console.error(message, error);
+  return json(c, { error: message }, 500);
+}
+app.post('/api/admin/announcements', async c => {
+  try {
+    await requireAnnouncementAdmin(c);
+    const parsed = announcementSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return json(c, { error: '标题须为文本，正文不能为空' }, 400);
+    const aid = id();
+    const title = parsed.data.title ?? '';
+    const content = parsed.data.content;
+    await c.env.DB.prepare('INSERT INTO announcements(id,title,content) VALUES(?,?,?)').bind(aid, title, content).run();
+    return json(c, { id: aid, title, content, published: true });
+  } catch (error) {
+    return announcementError(c, error, '发布公告失败');
+  }
+});
+app.patch('/api/admin/announcements/:id', async c => {
+  try {
+    await requireAnnouncementAdmin(c);
+    const aid = c.req.param('id');
+    const existing = await c.env.DB.prepare('SELECT id,title,content,published FROM announcements WHERE id=?').bind(aid).first();
+    if (!existing) return json(c, { error: '公告不存在' }, 404);
+    const parsed = announcementSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return json(c, { error: '标题须为文本，正文不能为空' }, 400);
+    const title = parsed.data.title ?? existing.title;
+    const content = parsed.data.content;
+    const result: any = await c.env.DB.prepare('UPDATE announcements SET title=?,content=? WHERE id=?').bind(title, content, aid).run();
+    if (result?.meta?.changes === 0) return json(c, { error: '公告不存在' }, 404);
+    return json(c, { id: existing.id, title, content, published: existing.published });
+  } catch (error) {
+    return announcementError(c, error, '更新公告失败');
+  }
+});
+app.delete('/api/admin/announcements/:id', async c => {
+  try {
+    await requireAnnouncementAdmin(c);
+    const result: any = await c.env.DB.prepare('DELETE FROM announcements WHERE id=?').bind(c.req.param('id')).run();
+    if (result?.meta?.changes === 0) return json(c, { error: '公告不存在' }, 404);
+    return json(c, { ok: true });
+  } catch (error) {
+    return announcementError(c, error, '删除公告失败');
+  }
+});
 app.get('/api/member/data', async c => {
   try {
     const u: any = await requireUser(c);

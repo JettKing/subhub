@@ -188,3 +188,11 @@ td{color:#34445d}
 
 .password-change-actions{align-items:center}
 .password-change-actions .light-btn,.password-change-actions .primary-small{box-sizing:border-box;width:112px;min-width:112px;min-height:42px;padding:9px 12px;border-radius:13px;font-size:12px;font-weight:700;line-height:1.2}
+
+/* Announcement editing and deletion in the admin panel. */
+.admin-announcement{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:16px 0;border-top:1px solid var(--line)}
+.admin-announcement-body{flex:1;min-width:0;overflow-wrap:anywhere}
+.admin-announcement-body p{margin:8px 0 0;white-space:pre-wrap;line-height:1.6}
+.announcement-actions{display:flex;flex:none;flex-wrap:wrap;gap:6px}
+.announcement-actions .text-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:40px;padding:6px 10px}
+@media(max-width:480px){.admin-announcement{flex-direction:column;gap:10px}.announcement-actions{align-self:flex-end}}

@@ -288,6 +288,34 @@ export default function AdminClient({
     });
   }
 
+  function editAnnouncement(announcement: Announcement) {
+    void runAction(`edit-announcement-${announcement.id}`, async () => {
+      const titleInput = window.prompt("公告标题（选填，留空则不显示）", announcement.title);
+      if (titleInput === null) return false;
+      const title = titleInput.trim();
+
+      const contentInput = window.prompt("公告内容", announcement.content);
+      if (contentInput === null) return false;
+      const content = contentInput.trim();
+      if (!content) throw new Error("请输入公告内容");
+
+      const updated = await api(`/api/admin/announcements/${encodeURIComponent(announcement.id)}`, "PATCH", { title, content });
+      setAnnouncements((current) => current.map((item) => item.id === announcement.id ? updated : item));
+      return "公告已更新";
+    });
+  }
+
+  function deleteAnnouncement(announcement: Announcement) {
+    if (isBusy) return;
+    const label = announcement.title || announcement.content.slice(0, 40);
+    if (!window.confirm(`确定删除公告“${label}”吗？删除后会员中心将不再显示，此操作无法撤销。`)) return;
+    void runAction(`delete-announcement-${announcement.id}`, async () => {
+      await api(`/api/admin/announcements/${encodeURIComponent(announcement.id)}`, "DELETE");
+      setAnnouncements((current) => current.filter((item) => item.id !== announcement.id));
+      return "公告已删除";
+    });
+  }
+
   function generateAuthorizationCode() {
     void runAction("generate-authorization-code", async () => {
       const input = window.prompt("授权码开通 VIP 天数（1–3650）", "30");
@@ -440,10 +468,21 @@ export default function AdminClient({
             </div>
             <p className="muted">公告发布后会显示在会员中心。</p>
             {announcements.map((announcement) => (
-              <div key={announcement.id}>
-                {announcement.title && <b>{announcement.title}</b>}<p>{announcement.content}</p>
+              <div key={announcement.id} className="admin-announcement">
+                <div className="admin-announcement-body">
+                  {announcement.title && <b>{announcement.title}</b>}<p>{announcement.content}</p>
+                </div>
+                <div className="announcement-actions">
+                  <button className="text-btn" disabled={isBusy} onClick={() => editAnnouncement(announcement)}>
+                    <Pencil size={14} />{pendingAction === `edit-announcement-${announcement.id}` ? "保存中…" : "编辑"}
+                  </button>
+                  <button className="text-btn danger" disabled={isBusy} onClick={() => deleteAnnouncement(announcement)}>
+                    <Trash2 size={14} />{pendingAction === `delete-announcement-${announcement.id}` ? "删除中…" : "删除"}
+                  </button>
+                </div>
               </div>
             ))}
+            {announcements.length === 0 && <p className="muted">暂无公告，点击“发布公告”添加。</p>}
           </div>}
 
           {tab === "会员授权码" && <div className="panel authorization-code-panel">
