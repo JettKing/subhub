@@ -446,13 +446,15 @@ export default function AdminClient({
                     <td>{upstream.name}</td>
                     <td>{upstream.endpoint}</td>
                     <td><span className="status-ok">{upstream.status}</span></td>
-                    <td className="upstream-actions">
-                      <button className="announcement-action-btn edit" disabled={isBusy} onClick={() => editUpstream(upstream)}>
-                        <Pencil size={14} />编辑
-                      </button>
-                      <button className="announcement-action-btn delete" disabled={isBusy} onClick={() => deleteUpstream(upstream)}>
-                        <Trash2 size={14} />删除
-                      </button>
+                    <td>
+                      <div className="upstream-actions">
+                        <button className="announcement-action-btn edit" disabled={isBusy} onClick={() => editUpstream(upstream)}>
+                          <Pencil size={14} />编辑
+                        </button>
+                        <button className="announcement-action-btn delete" disabled={isBusy} onClick={() => deleteUpstream(upstream)}>
+                          <Trash2 size={14} />删除
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}</tbody>
