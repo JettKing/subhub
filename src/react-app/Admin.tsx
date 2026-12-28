@@ -418,7 +418,7 @@ export default function AdminClient({
                     <td>{member.expiresAt ? new Date(member.expiresAt).toLocaleDateString() : "—"}</td>
                     <td>
                       <button
-                        className="text-btn"
+                        className="announcement-action-btn edit"
                         disabled={isBusy}
                         onClick={() => renewMember(member)}
                       >
@@ -447,10 +447,10 @@ export default function AdminClient({
                     <td>{upstream.endpoint}</td>
                     <td><span className="status-ok">{upstream.status}</span></td>
                     <td className="upstream-actions">
-                      <button className="text-btn" disabled={isBusy} onClick={() => editUpstream(upstream)}>
+                      <button className="announcement-action-btn edit" disabled={isBusy} onClick={() => editUpstream(upstream)}>
                         <Pencil size={14} />编辑
                       </button>
-                      <button className="text-btn danger" disabled={isBusy} onClick={() => deleteUpstream(upstream)}>
+                      <button className="announcement-action-btn delete" disabled={isBusy} onClick={() => deleteUpstream(upstream)}>
                         <Trash2 size={14} />删除
                       </button>
                     </td>
