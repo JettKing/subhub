@@ -37,6 +37,18 @@ function encodeBase64Url(value: string): string {
   return encodeBase64Utf8(value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+function unwrapBase64Payload(content: string, recognizes: (value: string) => boolean): { value: string; encoded: boolean } {
+  if (recognizes(content.trim())) return { value: content, encoded: false };
+  const decoded = decodeBase64Utf8(content.trim());
+  return decoded && recognizes(decoded.trim())
+    ? { value: decoded, encoded: true }
+    : { value: content, encoded: false };
+}
+
+function rewrapBase64Payload(content: string, encoded: boolean): string {
+  return encoded ? encodeBase64Utf8(content) : content;
+}
+
 function decodeTextScalar(value: string): string {
   const trimmed = value.trim();
   if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
@@ -302,6 +314,15 @@ function rewriteSingBox(content: string, source: string): string {
   return JSON.stringify(config, null, 2);
 }
 
+function isSingBoxConfig(value: string): boolean {
+  try {
+    const config = JSON.parse(value);
+    return Boolean(config && typeof config === 'object' && Array.isArray((config as { outbounds?: unknown }).outbounds));
+  } catch {
+    return false;
+  }
+}
+
 function parseQuantumultTag(value: string): string {
   const trimmed = value.trim();
   if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
@@ -338,9 +359,18 @@ function rewriteQuantumultX(content: string, source: string): string {
 export function applySourceRemarks(protocol: string, content: string): string {
   if (!content.trim()) return content;
   switch (protocol) {
-    case 'Clash': return rewriteClash(content, fixedSourceName);
-    case 'Sing-box': return rewriteSingBox(content, fixedSourceName);
-    case 'Quantumult X': return rewriteQuantumultX(content, fixedSourceName);
+    case 'Clash': {
+      const payload = unwrapBase64Payload(content, value => /^\s*proxies\s*:/m.test(value));
+      return rewrapBase64Payload(rewriteClash(payload.value, fixedSourceName), payload.encoded);
+    }
+    case 'Sing-box': {
+      const payload = unwrapBase64Payload(content, isSingBoxConfig);
+      return rewrapBase64Payload(rewriteSingBox(payload.value, fixedSourceName), payload.encoded);
+    }
+    case 'Quantumult X': {
+      const payload = unwrapBase64Payload(content, value => value.split(/\r?\n/).some(line => quantumultNodeLine.test(line)));
+      return rewrapBase64Payload(rewriteQuantumultX(payload.value, fixedSourceName), payload.encoded);
+    }
     case 'V2ray':
     case 'Shadowrocket':
     default: return rewriteMixedUris(content, fixedSourceName);

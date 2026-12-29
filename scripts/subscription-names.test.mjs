@@ -24,6 +24,14 @@ function expectedNames() {
   ];
 }
 
+function encodeFeed(value) {
+  return Buffer.from(value, 'utf8').toString('base64');
+}
+
+function decodeFeed(value) {
+  return Buffer.from(value.trim(), 'base64').toString('utf8');
+}
+
 test('V2ray base64 subscriptions replace the first five remarks and prefix the rest idempotently', () => {
   const input = Array.from({ length: 6 }, (_, index) => {
     const originalName = `HK-${String(index + 1).padStart(2, '0')}`;
@@ -46,6 +54,9 @@ test('Shadowrocket mixed URI output receives the same node-name policy', () => {
   ).join('\n');
   const output = applySourceRemarks('Shadowrocket', input).split('\n');
   assert.deepEqual(output.map(getUriRemark), expectedNames());
+  const encodedOutput = applySourceRemarks('Shadowrocket', encodeFeed(input));
+  assert.deepEqual(decodeFeed(encodedOutput).split('\n').map(getUriRemark), expectedNames());
+  assert.equal(applySourceRemarks('Shadowrocket', encodedOutput), encodedOutput);
 });
 
 test('Clash renames proxy entries and keeps proxy-group references valid', () => {
@@ -86,4 +97,37 @@ test('Quantumult X updates tag fields safely when promotional names contain comm
   assert.ok(output[4].includes(`tag=${JSON.stringify(sourceRemarkPromotionalNames[4])}`));
   assert.ok(output[5].includes('tag="SUBHUB｜HK-06"'));
   assert.equal(applySourceRemarks('Quantumult X', output.join('\n')), output.join('\n'));
+});
+
+test('Clash, Sing-box and Quantumult X rewrite Base64-wrapped upstream bodies and preserve the wrapper', () => {
+  const clashText = `proxies:\n${Array.from({ length: 6 }, (_, index) =>
+    `  - name: HK-${String(index + 1).padStart(2, '0')}\n    type: ss\n    server: node-${index + 1}.example\n    port: 443`,
+  ).join('\n')}\nproxy-groups:\n  - name: Auto\n    type: select\n    proxies: [HK-01, HK-06]\n`;
+  const clashInput = encodeFeed(clashText);
+  const clashOutput = applySourceRemarks('Clash', clashInput);
+  const rewrittenClash = decodeFeed(clashOutput);
+  assert.ok(rewrittenClash.includes(`- name: "${sourceRemarkPromotionalNames[0]}"`));
+  assert.ok(rewrittenClash.includes('- name: "SUBHUB｜HK-06"'));
+  assert.ok(rewrittenClash.includes(`proxies: ["${sourceRemarkPromotionalNames[0]}", "SUBHUB｜HK-06"]`));
+  assert.equal(applySourceRemarks('Clash', clashOutput), clashOutput);
+
+  const singboxText = JSON.stringify({
+    outbounds: Array.from({ length: 6 }, (_, index) => ({ type: 'vless', tag: `HK-${String(index + 1).padStart(2, '0')}`, server: `node-${index + 1}.example`, server_port: 443 })),
+  });
+  const singboxInput = encodeFeed(singboxText);
+  const singboxOutput = applySourceRemarks('Sing-box', singboxInput);
+  const rewrittenSingbox = JSON.parse(decodeFeed(singboxOutput));
+  assert.equal(rewrittenSingbox.outbounds[0].tag, sourceRemarkPromotionalNames[0]);
+  assert.equal(rewrittenSingbox.outbounds[5].tag, 'SUBHUB｜HK-06');
+  assert.equal(applySourceRemarks('Sing-box', singboxOutput), singboxOutput);
+
+  const quanxText = Array.from({ length: 6 }, (_, index) =>
+    `shadowsocks=node-${index + 1}.example:443, method=aes-128-gcm, password=secret, tag=HK-${String(index + 1).padStart(2, '0')}`,
+  ).join('\n');
+  const quanxInput = encodeFeed(quanxText);
+  const quanxOutput = applySourceRemarks('Quantumult X', quanxInput);
+  const rewrittenQuanx = decodeFeed(quanxOutput);
+  assert.ok(rewrittenQuanx.includes(`tag=${JSON.stringify(sourceRemarkPromotionalNames[0])}`));
+  assert.ok(rewrittenQuanx.includes('tag="SUBHUB｜HK-06"'));
+  assert.equal(applySourceRemarks('Quantumult X', quanxOutput), quanxOutput);
 });
