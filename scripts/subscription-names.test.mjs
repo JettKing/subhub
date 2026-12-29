@@ -71,6 +71,19 @@ test('Clash renames proxy entries and keeps proxy-group references valid', () =>
   assert.equal(applySourceRemarks('Clash', output), output);
 });
 
+test('Clash rewrites inline flow-map proxy names and nested group references', () => {
+  const proxies = Array.from({ length: 6 }, (_, index) =>
+    `  - {name: HK-${String(index + 1).padStart(2, '0')}, type: vless, server: node-${index + 1}.example, port: 443, ws-opts: {path: "/ws,edge", headers: {Host: "node-${index + 1}.example"}}}`,
+  ).join('\n');
+  const input = `proxies:\n${proxies}\nproxy-groups:\n  - name: Auto\n    type: select\n    proxies: [HK-01, HK-06]\n`;
+  const output = applySourceRemarks('Clash', input);
+  assert.ok(output.includes(`{name: "${sourceRemarkPromotionalNames[0]}", type: vless`));
+  assert.ok(output.includes('{name: "SUBHUB｜HK-06", type: vless'));
+  assert.ok(output.includes(`proxies: ["${sourceRemarkPromotionalNames[0]}", "SUBHUB｜HK-06"]`));
+  assert.ok(output.includes('path: "/ws,edge"'));
+  assert.equal(applySourceRemarks('Clash', output), output);
+});
+
 test('Sing-box renames node tags and updates selector and route references', () => {
   const outbounds = Array.from({ length: 6 }, (_, index) => ({
     type: 'vless',

@@ -195,6 +195,8 @@ function splitYamlInlineList(value: string): string[] {
   let start = 0;
   let quote: '"' | "'" | null = null;
   let escaped = false;
+  let braceDepth = 0;
+  let bracketDepth = 0;
   for (let index = 0; index < value.length; index += 1) {
     const character = value[index];
     if (escaped) { escaped = false; continue; }
@@ -207,7 +209,11 @@ function splitYamlInlineList(value: string): string[] {
       continue;
     }
     if (character === '"' || character === "'") { quote = character; continue; }
-    if (character === ',') { entries.push(value.slice(start, index)); start = index + 1; }
+    if (character === '{') { braceDepth += 1; continue; }
+    if (character === '}' && braceDepth > 0) { braceDepth -= 1; continue; }
+    if (character === '[') { bracketDepth += 1; continue; }
+    if (character === ']' && bracketDepth > 0) { bracketDepth -= 1; continue; }
+    if (character === ',' && braceDepth === 0 && bracketDepth === 0) { entries.push(value.slice(start, index)); start = index + 1; }
   }
   entries.push(value.slice(start));
   return entries;
@@ -244,6 +250,24 @@ function rewriteClash(content: string, source: string): string {
     if (itemIndent < 0) continue;
     const indent = line.match(/^\s*/)?.[0].length || 0;
     if (!item && line.trim() && indent <= itemIndent) { itemIndent = -1; continue; }
+
+    const flowMap = /^(\s*-\s*)\{(.*)\}(\s+#.*)?$/.exec(line);
+    if (flowMap) {
+      const fields = splitYamlInlineList(flowMap[2]);
+      const nameIndex = fields.findIndex(field => /^\s*name\s*:/i.test(field));
+      if (nameIndex >= 0) {
+        const name = /^(\s*name\s*:\s*)(.*?)(\s*)$/i.exec(fields[nameIndex]);
+        if (name && name[2].trim()) {
+          const oldName = decodeTextScalar(name[2]);
+          const newName = makeRemark(oldName, nodeIndex, source);
+          nodeIndex += 1;
+          replacements.set(oldName, newName);
+          fields[nameIndex] = `${name[1]}${quoteYaml(newName)}${name[3] || ''}`;
+          lines[index] = `${flowMap[1]}{${fields.join(',')}}${flowMap[3] || ''}`;
+        }
+      }
+      continue;
+    }
 
     const name = /^(\s*(?:-\s*)?name\s*:\s*)(.*?)(\s+#.*)?$/.exec(line);
     if (!name || !name[2].trim() || name[2].trim().startsWith('{')) continue;
