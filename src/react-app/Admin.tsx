@@ -591,7 +591,7 @@ export default function AdminClient({
                 <div className="naming-preview-profile"><span>配置名称</span><strong>{subscriptionNamingSettings.profileTitle || "—"}</strong></div>
                 <div className="naming-preview-nodes">
                   {subscriptionNamingSettings.promotionalNames.map((name, index) => <div key={index}><span>{String(index + 1).padStart(2, "0")}</span><b>{name || "（未填写）"}</b></div>)}
-                  <div><span>06</span><b>{subscriptionNamingSettings.sourcePrefix}HK-06</b></div>
+                  <div><span>其余</span><b>{subscriptionNamingSettings.sourcePrefix}全球国家地区</b></div>
                 </div>
               </section>
               <div className="naming-actions">
