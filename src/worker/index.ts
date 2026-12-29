@@ -518,8 +518,10 @@ app.get('/api/sub/:token', async c => {
       'Content-Type': response.headers.get('content-type') || 'text/plain; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': 'attachment; filename="SUBHUB"; filename*=UTF-8\'\'SUBHUB',
+      'Profile-Title': 'SUBHUB',
     });
-    for (const name of ['profile-update-interval', 'subscription-userinfo', 'content-disposition']) {
+    for (const name of ['profile-update-interval', 'subscription-userinfo']) {
       const value = response.headers.get(name);
       if (value) headers.set(name, value);
     }
