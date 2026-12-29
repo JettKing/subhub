@@ -144,3 +144,43 @@ test('Clash, Sing-box and Quantumult X rewrite Base64-wrapped upstream bodies an
   assert.ok(rewrittenQuanx.includes('tag="SUBHUB｜HK-06"'));
   assert.equal(applySourceRemarks('Quantumult X', quanxOutput), quanxOutput);
 });
+
+test('custom administrator naming settings apply consistently to all five subscription formats', () => {
+  const customNames = ['PROMO-A', 'PROMO-B', 'PROMO-C', 'PROMO-D', 'PROMO-E'];
+  const settings = {
+    profileTitle: 'SUBHUB TEST',
+    sourcePrefix: 'CUSTOM｜',
+    promotionalNames: customNames,
+  };
+  const expected = [...customNames, 'CUSTOM｜HK-06'];
+  const mixedInput = Array.from({ length: 6 }, (_, index) =>
+    `trojan://password@node-${index + 1}.example:443#HK-${String(index + 1).padStart(2, '0')}`,
+  ).join('\n');
+
+  for (const protocol of ['V2ray', 'Shadowrocket']) {
+    const output = applySourceRemarks(protocol, mixedInput, settings);
+    assert.deepEqual(output.split('\n').map(getUriRemark), expected, `${protocol} should use the saved names`);
+    assert.equal(applySourceRemarks(protocol, output, settings), output, `${protocol} should remain idempotent`);
+  }
+
+  const clashInput = `proxies:\n${Array.from({ length: 6 }, (_, index) =>
+    `  - name: HK-${String(index + 1).padStart(2, '0')}\n    type: ss\n    server: node-${index + 1}.example\n    port: 443`,
+  ).join('\n')}\n`;
+  const clashOutput = applySourceRemarks('Clash', clashInput, settings);
+  for (const name of expected) assert.ok(clashOutput.includes(`name: "${name}"`));
+  assert.equal(applySourceRemarks('Clash', clashOutput, settings), clashOutput);
+
+  const singboxInput = JSON.stringify({ outbounds: Array.from({ length: 6 }, (_, index) => ({
+    type: 'vless', tag: `HK-${String(index + 1).padStart(2, '0')}`, server: `node-${index + 1}.example`, server_port: 443,
+  })) });
+  const singboxOutput = applySourceRemarks('Sing-box', singboxInput, settings);
+  assert.deepEqual(JSON.parse(singboxOutput).outbounds.map((item) => item.tag), expected);
+  assert.equal(applySourceRemarks('Sing-box', singboxOutput, settings), JSON.stringify(JSON.parse(singboxOutput), null, 2));
+
+  const quanxInput = Array.from({ length: 6 }, (_, index) =>
+    `shadowsocks=node-${index + 1}.example:443, method=aes-128-gcm, password=secret, tag=HK-${String(index + 1).padStart(2, '0')}`,
+  ).join('\n');
+  const quanxOutput = applySourceRemarks('Quantumult X', quanxInput, settings);
+  for (const name of expected) assert.ok(quanxOutput.includes(`tag=${JSON.stringify(name)}`));
+  assert.equal(applySourceRemarks('Quantumult X', quanxOutput, settings), quanxOutput);
+});

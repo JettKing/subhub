@@ -3,7 +3,11 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { sign, verify } from 'hono/jwt';
 import { z } from 'zod';
 
-import { applySourceRemarks } from './subscription-names';
+import {
+  applySourceRemarks,
+  DEFAULT_SUBSCRIPTION_NAMING_SETTINGS,
+  normalizeSubscriptionNamingSettings,
+} from './subscription-names';
 
 type D1Statement = { bind(...values: unknown[]): D1Statement; first<T = any>(): Promise<T | null>; all<T = any>(): Promise<{ results: T[] }>; run(): Promise<unknown> };
 type D1Database = { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<unknown[]> };
@@ -103,6 +107,24 @@ async function currentUser(c: any, role?: 'ADMIN' | 'MEMBER') {
 }
 async function requireUser(c: any) { const u = await currentUser(c, 'MEMBER'); if (!u) throw new Error('UNAUTHORIZED'); return u; }
 async function requireAdmin(c: any) { const u: any = await currentUser(c, 'ADMIN'); if (!u) throw new Error('UNAUTHORIZED'); return u; }
+const subscriptionNamingSettingsKey = 'subscription_naming';
+const safeSingleLine = (maxLength: number) => z.string().trim().min(1).max(maxLength).refine(value => !/[\u0000-\u001f\u007f]/u.test(value));
+const subscriptionNamingSettingsSchema = z.object({
+  profileTitle: z.string().trim().min(1).max(80).regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/u),
+  sourcePrefix: z.string().trim().min(2).max(40).regex(/[|｜]$/u).refine(value => !/[\u0000-\u001f\u007f]/u.test(value)),
+  promotionalNames: z.array(safeSingleLine(120)).length(5),
+}).strict();
+async function readSubscriptionNamingSettings(db: D1Database) {
+  const row: any = await db.prepare('SELECT value FROM app_settings WHERE key=?').bind(subscriptionNamingSettingsKey).first();
+  if (!row?.value) return DEFAULT_SUBSCRIPTION_NAMING_SETTINGS;
+  try { return normalizeSubscriptionNamingSettings(JSON.parse(row.value)); }
+  catch { return DEFAULT_SUBSCRIPTION_NAMING_SETTINGS; }
+}
+function contentDispositionForTitle(title: string) {
+  const fallback = title.replace(/[^A-Za-z0-9._ -]/g, '_').replace(/[. ]+$/g, '').slice(0, 80) || 'SUBHUB';
+  const encoded = encodeURIComponent(title).replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
 app.use('/api/*', async (c, next) => { c.header('Cache-Control', 'no-store'); await next(); });
 app.get('/api/health', c => json(c, { ok: true, service: 'subhub-workers', time: now() }));
 app.post('/api/auth/login', async c => {
@@ -241,6 +263,33 @@ app.post('/api/auth/logout', async c => {
   return json(c, { ok: true });
 });
 app.get('/api/auth/me', async c => { const u = await currentUser(c); return u ? json(c, { user: u }) : json(c, { user: null }, 401); });
+app.get('/api/admin/subscription-naming', async c => {
+  try {
+    await requireAdmin(c);
+    return json(c, { settings: await readSubscriptionNamingSettings(c.env.DB) });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'UNAUTHORIZED') return json(c, { error: '请先登录管理员账号' }, 401);
+    console.error('Read subscription naming settings failed', error);
+    return json(c, { error: '读取订阅规则失败' }, 500);
+  }
+});
+app.put('/api/admin/subscription-naming', async c => {
+  try {
+    await requireAdmin(c);
+    const parsed = subscriptionNamingSettingsSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return json(c, { error: '请检查配置名、节点前缀和五条备注；节点前缀须以 | 或 ｜ 结尾' }, 400);
+    const settings = normalizeSubscriptionNamingSettings(parsed.data);
+    await c.env.DB.prepare(`
+      INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+    `).bind(subscriptionNamingSettingsKey, JSON.stringify(settings), now()).run();
+    return json(c, { settings });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'UNAUTHORIZED') return json(c, { error: '请先登录管理员账号' }, 401);
+    console.error('Save subscription naming settings failed', error);
+    return json(c, { error: '保存订阅规则失败' }, 500);
+  }
+});
 app.get('/api/admin/overview', async c => { try { const a: any = await requireAdmin(c);
   const [members, upstreams, announcements] = await Promise.all([
     c.env.DB.prepare("SELECT COUNT(*) n FROM users WHERE role='MEMBER'").first(),
@@ -513,13 +562,14 @@ app.get('/api/sub/:token', async c => {
     if (length > 2 * 1024 * 1024) return c.text('Upstream subscription response is too large', 502);
     const upstreamBody = await response.text();
     if (new TextEncoder().encode(upstreamBody).byteLength > 2 * 1024 * 1024) return c.text('Upstream subscription response is too large', 502);
-    const rewrittenBody = applySourceRemarks(subscription.protocol, upstreamBody);
+    const namingSettings = await readSubscriptionNamingSettings(c.env.DB);
+    const rewrittenBody = applySourceRemarks(subscription.protocol, upstreamBody, namingSettings);
     const headers = new Headers({
       'Content-Type': response.headers.get('content-type') || 'text/plain; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
-      'Content-Disposition': 'attachment; filename="SUBHUB"; filename*=UTF-8\'\'SUBHUB',
-      'Profile-Title': 'SUBHUB',
+      'Content-Disposition': contentDispositionForTitle(namingSettings.profileTitle),
+      'Profile-Title': namingSettings.profileTitle,
     });
     for (const name of ['profile-update-interval', 'subscription-userinfo']) {
       const value = response.headers.get(name);

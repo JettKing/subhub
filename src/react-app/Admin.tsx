@@ -12,15 +12,20 @@ import {
   RefreshCw,
   Search,
   Server,
+  SlidersHorizontal,
+  Save,
+  RotateCcw,
   Trash2,
   Users,
 } from "lucide-react";
+import { DEFAULT_SUBSCRIPTION_NAMING_SETTINGS } from "../worker/subscription-names";
 
 const nav: [string, any][] = [
   ["仪表盘", LayoutDashboard],
   ["会员管理", Users],
   ["上游管理", Server],
   ["公告管理", Megaphone],
+  ["订阅规则", SlidersHorizontal],
   ["会员授权码", KeyRound],
 ];
 
@@ -33,6 +38,7 @@ type Member = {
   expiresAt: string | null;
 };
 type Announcement = { id: string; title: string; content: string; published: boolean };
+type SubscriptionNamingSettings = { profileTitle: string; sourcePrefix: string; promotionalNames: string[] };
 type AuthorizationCode = {
   codeTag: string;
   status: "generated" | "used" | "expired";
@@ -68,6 +74,12 @@ export default function AdminClient({
   const [upstreams, setUpstreams] = useState(initialUpstreams);
   const [upstreamCount, setUpstreamCount] = useState(stats.upstreams);
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
+  const [subscriptionNamingSettings, setSubscriptionNamingSettings] = useState<SubscriptionNamingSettings>({
+    profileTitle: DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.profileTitle,
+    sourcePrefix: DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.sourcePrefix,
+    promotionalNames: [...DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.promotionalNames],
+  });
+  const [subscriptionNamingLoaded, setSubscriptionNamingLoaded] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [activeCodes, setActiveCodes] = useState(0);
   const [authorizationCode, setAuthorizationCode] = useState("");
@@ -121,6 +133,16 @@ export default function AdminClient({
     setCodesTotal(data.total);
   }
 
+  async function loadSubscriptionNamingSettings() {
+    const data = await api("/api/admin/subscription-naming");
+    setSubscriptionNamingSettings({
+      profileTitle: data.settings.profileTitle,
+      sourcePrefix: data.settings.sourcePrefix,
+      promotionalNames: [...data.settings.promotionalNames],
+    });
+    setSubscriptionNamingLoaded(true);
+  }
+
   async function runAction(
     name: string,
     operation: () => Promise<ActionResult>,
@@ -149,6 +171,10 @@ export default function AdminClient({
   function changeTab(nextTab: string) {
     setTab(nextTab);
     if (nextTab === "会员管理") void runAction("load-members", loadMembers);
+    if (nextTab === "订阅规则" && !subscriptionNamingLoaded) void runAction("load-subscription-naming", async () => {
+      await loadSubscriptionNamingSettings();
+      return false;
+    });
     if (nextTab === "会员授权码") void runAction("load-authorization-codes", async () => {
       await loadAuthorizationCodes(1);
       return false;
@@ -333,6 +359,34 @@ export default function AdminClient({
     });
   }
 
+  function updatePromotionalName(index: number, value: string) {
+    setSubscriptionNamingSettings((current) => ({
+      ...current,
+      promotionalNames: current.promotionalNames.map((name, itemIndex) => itemIndex === index ? value : name),
+    }));
+  }
+
+  function saveSubscriptionNamingSettings() {
+    void runAction("save-subscription-naming", async () => {
+      const data = await api("/api/admin/subscription-naming", "PUT", subscriptionNamingSettings);
+      setSubscriptionNamingSettings({
+        profileTitle: data.settings.profileTitle,
+        sourcePrefix: data.settings.sourcePrefix,
+        promotionalNames: [...data.settings.promotionalNames],
+      });
+      return "订阅规则已保存，新的订阅请求立即生效";
+    });
+  }
+
+  function restoreDefaultSubscriptionNamingSettings() {
+    setSubscriptionNamingSettings({
+      profileTitle: DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.profileTitle,
+      sourcePrefix: DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.sourcePrefix,
+      promotionalNames: [...DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.promotionalNames],
+    });
+    notify("已填入默认规则，点击保存后生效", "success");
+  }
+
   return (
     <main className="admin-shell">
       <aside className="sidebar">
@@ -370,11 +424,11 @@ export default function AdminClient({
             <div className="dash-grid">
               <div className="panel chart-panel">
                 <div className="panel-title"><h3>SUBHUB 管理后台</h3></div>
-                <p className="muted">在此管理会员账户、上游节点、系统公告和会员授权码。</p>
+                <p className="muted">在此管理会员、上游节点、系统公告、会员授权码和订阅命名规则。</p>
               </div>
               <div className="panel quick-panel">
                 <h3>快捷操作</h3>
-                {[["会员管理", Users], ["上游管理", Server], ["公告管理", Megaphone], ["会员授权码", KeyRound]].map(([label, Icon]: any) => (
+                {[["会员管理", Users], ["上游管理", Server], ["公告管理", Megaphone], ["订阅规则", SlidersHorizontal], ["会员授权码", KeyRound]].map(([label, Icon]: any) => (
                   <button key={label} className="quick-btn" onClick={() => changeTab(label)}>
                     <Icon size={16} />{label}
                   </button>
@@ -486,6 +540,66 @@ export default function AdminClient({
               </div>
             ))}
             {announcements.length === 0 && <p className="muted">暂无公告，点击“发布公告”添加。</p>}
+          </div>}
+
+          {tab === "订阅规则" && <div className="panel subscription-naming-panel">
+            <div className="panel-title naming-panel-title">
+              <div>
+                <h3>订阅品牌与节点备注</h3>
+                <p className="muted">统一管理五种客户端订阅的配置名称和节点显示名。</p>
+              </div>
+              {subscriptionNamingLoaded && <button className="primary-small" disabled={isBusy} onClick={() => void runAction("reload-subscription-naming", async () => {
+                await loadSubscriptionNamingSettings();
+                return "已读取最新规则";
+              })}>
+                <RefreshCw size={14} />{pendingAction === "reload-subscription-naming" ? "读取中…" : "重新读取"}
+              </button>}
+            </div>
+            {!subscriptionNamingLoaded ? <div className="naming-loading">
+              <p className="muted">{pendingAction === "load-subscription-naming" ? "正在读取当前订阅规则…" : "尚未读取订阅规则"}</p>
+              {pendingAction !== "load-subscription-naming" && <button className="primary-small" disabled={isBusy} onClick={() => void runAction("load-subscription-naming", async () => {
+                await loadSubscriptionNamingSettings();
+                return false;
+              })}><RefreshCw size={14} />读取规则</button>}
+            </div> : <>
+              <div className="naming-setting-grid">
+                <label className="naming-field">
+                  <span>整个订阅配置名称</span>
+                  <input value={subscriptionNamingSettings.profileTitle} maxLength={80} disabled={isBusy} onChange={(event) => setSubscriptionNamingSettings((current) => ({ ...current, profileTitle: event.target.value }))} />
+                  <small>客户端通过订阅响应头读取；仅支持英文、数字、空格、点、下划线和短横线。</small>
+                </label>
+                <label className="naming-field">
+                  <span>其余节点的固定前缀</span>
+                  <input value={subscriptionNamingSettings.sourcePrefix} maxLength={40} disabled={isBusy} onChange={(event) => setSubscriptionNamingSettings((current) => ({ ...current, sourcePrefix: event.target.value }))} />
+                  <small>请保留末尾分隔符，例如 SUBHUB｜。</small>
+                </label>
+              </div>
+              <section className="promotion-editor">
+                <div className="promotion-editor-heading">
+                  <h4>前五条节点备注</h4>
+                  <span>按节点顺序依次应用到每种客户端格式</span>
+                </div>
+                <div className="promotion-fields">
+                  {subscriptionNamingSettings.promotionalNames.map((name, index) => <label className="promotion-field" key={index}>
+                    <span>{String(index + 1).padStart(2, "0")}</span>
+                    <input aria-label={`第 ${index + 1} 条宣传备注`} value={name} maxLength={120} disabled={isBusy} onChange={(event) => updatePromotionalName(index, event.target.value)} />
+                  </label>)}
+                </div>
+              </section>
+              <section className="naming-preview" aria-live="polite">
+                <div className="naming-preview-header"><h4>实时预览</h4><span>保存前预览</span></div>
+                <div className="naming-preview-profile"><span>配置名称</span><strong>{subscriptionNamingSettings.profileTitle || "—"}</strong></div>
+                <div className="naming-preview-nodes">
+                  {subscriptionNamingSettings.promotionalNames.map((name, index) => <div key={index}><span>{String(index + 1).padStart(2, "0")}</span><b>{name || "（未填写）"}</b></div>)}
+                  <div><span>06</span><b>{subscriptionNamingSettings.sourcePrefix}HK-06</b></div>
+                </div>
+              </section>
+              <div className="naming-actions">
+                <button className="light-btn" disabled={isBusy} onClick={restoreDefaultSubscriptionNamingSettings}><RotateCcw size={15} />恢复默认</button>
+                <button className="primary-small" disabled={isBusy} onClick={saveSubscriptionNamingSettings}><Save size={15} />{pendingAction === "save-subscription-naming" ? "保存中…" : "保存订阅规则"}</button>
+              </div>
+              <p className="naming-note">保存后，五种订阅格式的新请求立即使用新规则；已导入的客户端请手动更新订阅。</p>
+            </>}
           </div>}
 
           {tab === "会员授权码" && <div className="panel authorization-code-panel">

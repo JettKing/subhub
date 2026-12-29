@@ -5,7 +5,37 @@ const promotionalNames = [
   '💬如遇不可用请更新订阅,❗️',
   '💬置顶广告投放联系@XphyBot,❗️',
 ] as const;
-const fixedSourceName = 'SUBHUB';
+export const DEFAULT_SUBSCRIPTION_NAMING_SETTINGS = {
+  profileTitle: 'SUBHUB',
+  sourcePrefix: 'SUBHUB｜',
+  promotionalNames,
+} as const;
+export type SubscriptionNamingSettings = {
+  profileTitle: string;
+  sourcePrefix: string;
+  promotionalNames: readonly string[];
+};
+export const sourceRemarkPromotionalNames = promotionalNames;
+
+export function normalizeSubscriptionNamingSettings(value: unknown): SubscriptionNamingSettings {
+  const candidate = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const normalizeText = (input: unknown, fallback: string, maxLength: number) => {
+    if (typeof input !== 'string') return fallback;
+    const text = input.trim();
+    return text && text.length <= maxLength && !/[\u0000-\u001f\u007f]/u.test(text) ? text : fallback;
+  };
+  const requestedTitle = normalizeText(candidate.profileTitle, DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.profileTitle, 80);
+  const profileTitle = /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/u.test(requestedTitle)
+    ? requestedTitle
+    : DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.profileTitle;
+  const requestedPrefix = normalizeText(candidate.sourcePrefix, DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.sourcePrefix, 40);
+  const sourcePrefix = /[|｜]$/u.test(requestedPrefix) ? requestedPrefix : DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.sourcePrefix;
+  const requestedPromotions = Array.isArray(candidate.promotionalNames) && candidate.promotionalNames.length === promotionalNames.length
+    ? candidate.promotionalNames
+    : promotionalNames;
+  const normalizedPromotions = requestedPromotions.map((name, index) => normalizeText(name, promotionalNames[index], 120));
+  return { profileTitle, sourcePrefix, promotionalNames: normalizedPromotions };
+}
 
 const uriSchemes = new Set([
   'vmess', 'vless', 'trojan', 'ss', 'ssr', 'socks', 'socks5', 'http',
@@ -58,20 +88,22 @@ function decodeTextScalar(value: string): string {
   return trimmed.replace(/\s+#.*$/, '').trim();
 }
 
-function stripExistingSourcePrefix(name: string, source: string): string {
+function stripExistingSourcePrefix(name: string, sourcePrefix: string): string {
   let original = name.trim();
-  while (original.slice(0, source.length).toLowerCase() === source.toLowerCase()) {
-    const remainder = original.slice(source.length);
-    if (!/^\s*[|｜]/u.test(remainder)) break;
-    original = remainder.replace(/^\s*[|｜]\s*/u, '').trim();
+  const source = sourcePrefix.replace(/[|｜]$/u, '');
+  const existingPrefixes = [sourcePrefix, `${source}｜`, `${source}|`];
+  while (true) {
+    const existingPrefix = existingPrefixes.find(prefix => prefix && original.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase());
+    if (!existingPrefix) break;
+    original = original.slice(existingPrefix.length).trim();
   }
   return original;
 }
 
-function makeRemark(name: string, index: number, source: string): string {
-  if (index < promotionalNames.length) return promotionalNames[index];
-  const original = stripExistingSourcePrefix(name, source) || `节点${index + 1}`;
-  return `${source}｜${original}`;
+function makeRemark(name: string, index: number, settings: SubscriptionNamingSettings): string {
+  if (index < settings.promotionalNames.length) return settings.promotionalNames[index];
+  const original = stripExistingSourcePrefix(name, settings.sourcePrefix) || `节点${index + 1}`;
+  return `${settings.sourcePrefix}${original}`;
 }
 
 function splitFragment(value: string): { base: string; fragment: string | null } {
@@ -164,7 +196,7 @@ function isNodeUri(line: string): boolean {
   return Boolean(match && uriSchemes.has(match[1].toLowerCase()));
 }
 
-function rewriteMixedUris(content: string, source: string): string {
+function rewriteMixedUris(content: string, settings: SubscriptionNamingSettings): string {
   const trimmed = content.trim();
   const decoded = decodeBase64Utf8(trimmed);
   const encodedFeed = Boolean(decoded && !content.includes('://') && decoded.split(/\r?\n/).some(isNodeUri));
@@ -174,7 +206,7 @@ function rewriteMixedUris(content: string, source: string): string {
   let nodeIndex = 0;
   const renamed = lines.map(line => {
     if (!isNodeUri(line)) return line;
-    const newName = makeRemark(nodeUriName(line, nodeIndex), nodeIndex, source);
+    const newName = makeRemark(nodeUriName(line, nodeIndex), nodeIndex, settings);
     nodeIndex += 1;
     const leading = line.match(/^\s*/)?.[0] || '';
     const trailing = line.match(/\s*$/)?.[0] || '';
@@ -229,7 +261,7 @@ function replaceYamlListItems(value: string, replacements: Map<string, string>):
   }).join(',');
 }
 
-function rewriteClash(content: string, source: string): string {
+function rewriteClash(content: string, settings: SubscriptionNamingSettings): string {
   const lines = content.split(/\r?\n/);
   const replacements = new Map<string, string>();
   let section = '';
@@ -259,7 +291,7 @@ function rewriteClash(content: string, source: string): string {
         const name = /^(\s*name\s*:\s*)(.*?)(\s*)$/i.exec(fields[nameIndex]);
         if (name && name[2].trim()) {
           const oldName = decodeTextScalar(name[2]);
-          const newName = makeRemark(oldName, nodeIndex, source);
+          const newName = makeRemark(oldName, nodeIndex, settings);
           nodeIndex += 1;
           replacements.set(oldName, newName);
           fields[nameIndex] = `${name[1]}${quoteYaml(newName)}${name[3] || ''}`;
@@ -272,7 +304,7 @@ function rewriteClash(content: string, source: string): string {
     const name = /^(\s*(?:-\s*)?name\s*:\s*)(.*?)(\s+#.*)?$/.exec(line);
     if (!name || !name[2].trim() || name[2].trim().startsWith('{')) continue;
     const oldName = decodeTextScalar(name[2]);
-    const newName = makeRemark(oldName, nodeIndex, source);
+    const newName = makeRemark(oldName, nodeIndex, settings);
     nodeIndex += 1;
     replacements.set(oldName, newName);
     lines[index] = `${name[1]}${quoteYaml(newName)}${name[3] || ''}`;
@@ -304,7 +336,7 @@ function rewriteClash(content: string, source: string): string {
 
 const nonNodeSingboxTypes = new Set(['direct', 'block', 'dns', 'dns-out', 'selector', 'urltest', 'url-test', 'reject']);
 
-function rewriteSingBox(content: string, source: string): string {
+function rewriteSingBox(content: string, settings: SubscriptionNamingSettings): string {
   let config: unknown;
   try { config = JSON.parse(content); } catch { return content; }
   if (!config || typeof config !== 'object' || !Array.isArray((config as { outbounds?: unknown }).outbounds)) return content;
@@ -317,7 +349,7 @@ function rewriteSingBox(content: string, source: string): string {
     const type = typeof outbound.type === 'string' ? outbound.type.toLowerCase() : '';
     if (nonNodeSingboxTypes.has(type)) continue;
     const oldName = outbound.tag;
-    const newName = makeRemark(oldName, nodeIndex, source);
+    const newName = makeRemark(oldName, nodeIndex, settings);
     nodeIndex += 1;
     replacements.set(oldName, newName);
     outbound.tag = newName;
@@ -359,7 +391,7 @@ function parseQuantumultTag(value: string): string {
 const quantumultNodeLine = /^\s*(?:shadowsocks|ss|ssr|vmess|vless|trojan|http|socks5|hysteria|hysteria2|tuic|wireguard)\s*=/i;
 const quantumultTag = /(^|,\s*)tag\s*=\s*("(?:\\.|[^"])*"|'(?:''|[^'])*'|[^,\r\n]*)/i;
 
-function rewriteQuantumultX(content: string, source: string): string {
+function rewriteQuantumultX(content: string, settings: SubscriptionNamingSettings): string {
   const lines = content.split(/\r?\n/);
   let nodeIndex = 0;
   for (let index = 0; index < lines.length; index += 1) {
@@ -367,7 +399,7 @@ function rewriteQuantumultX(content: string, source: string): string {
     if (!quantumultNodeLine.test(line)) continue;
     const tag = quantumultTag.exec(line);
     const oldName = tag ? parseQuantumultTag(tag[2]) : `节点${nodeIndex + 1}`;
-    const newName = makeRemark(oldName, nodeIndex, source);
+    const newName = makeRemark(oldName, nodeIndex, settings);
     nodeIndex += 1;
     if (tag) {
       lines[index] = line.replace(tag[0], `${tag[1]}tag=${JSON.stringify(newName)}`);
@@ -380,25 +412,28 @@ function rewriteQuantumultX(content: string, source: string): string {
   return lines.join(newline);
 }
 
-export function applySourceRemarks(protocol: string, content: string): string {
+export function applySourceRemarks(
+  protocol: string,
+  content: string,
+  configuredSettings: SubscriptionNamingSettings = DEFAULT_SUBSCRIPTION_NAMING_SETTINGS,
+): string {
   if (!content.trim()) return content;
+  const settings = normalizeSubscriptionNamingSettings(configuredSettings);
   switch (protocol) {
     case 'Clash': {
       const payload = unwrapBase64Payload(content, value => /^\s*proxies\s*:/m.test(value));
-      return rewrapBase64Payload(rewriteClash(payload.value, fixedSourceName), payload.encoded);
+      return rewrapBase64Payload(rewriteClash(payload.value, settings), payload.encoded);
     }
     case 'Sing-box': {
       const payload = unwrapBase64Payload(content, isSingBoxConfig);
-      return rewrapBase64Payload(rewriteSingBox(payload.value, fixedSourceName), payload.encoded);
+      return rewrapBase64Payload(rewriteSingBox(payload.value, settings), payload.encoded);
     }
     case 'Quantumult X': {
       const payload = unwrapBase64Payload(content, value => value.split(/\r?\n/).some(line => quantumultNodeLine.test(line)));
-      return rewrapBase64Payload(rewriteQuantumultX(payload.value, fixedSourceName), payload.encoded);
+      return rewrapBase64Payload(rewriteQuantumultX(payload.value, settings), payload.encoded);
     }
     case 'V2ray':
     case 'Shadowrocket':
-    default: return rewriteMixedUris(content, fixedSourceName);
+    default: return rewriteMixedUris(content, settings);
   }
 }
-
-export const sourceRemarkPromotionalNames = promotionalNames;
