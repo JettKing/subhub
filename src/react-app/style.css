@@ -216,3 +216,6 @@ td{color:#34445d}
 
 .naming-preview-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 9px;min-width:0}.naming-preview-heading h4{margin:0;color:#34445d;font-size:14px}.naming-preview-toggle{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;padding:5px 9px;border:1px solid #e1e8f2;border-radius:10px;background:#fff;color:#506483;font-size:11px;font-weight:650;white-space:nowrap;cursor:pointer}.naming-preview-toggle:focus-visible{outline:3px solid rgba(53,110,224,.2);outline-offset:2px}.naming-preview-summary{display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:8px 10px;padding:11px;border:1px solid #e8edf5;border-radius:12px;background:rgba(255,255,255,.72)}.naming-preview-summary>span{color:var(--muted);font-size:11px;white-space:nowrap}.naming-preview-summary>b{min-width:0;overflow-wrap:anywhere;color:#42536e;font-size:12px;font-weight:600;line-height:1.45}
 @media(min-width:600px){.naming-preview-summary{grid-template-columns:auto minmax(0,1fr) auto minmax(0,1.5fr);gap:10px 12px}}
+
+/* Keep admin success toasts neutral despite the global .success text color. */
+.toast.success{color:#fff}
