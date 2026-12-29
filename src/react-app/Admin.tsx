@@ -668,7 +668,7 @@ export default function AdminClient({
         </div>
       </section>
 
-      {notice && <div className={`toast ${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
+      {notice && <div className={`toast toast-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
         {notice.kind === "error" ? <AlertCircle size={18} /> : notice.kind === "deleted" ? <Trash2 size={18} /> : <CheckCircle2 size={18} />}
         <span>{notice.message}</span>
       </div>}
