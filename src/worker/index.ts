@@ -3,6 +3,8 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { sign, verify } from 'hono/jwt';
 import { z } from 'zod';
 
+import { applySourceRemarks } from './subscription-names';
+
 type D1Statement = { bind(...values: unknown[]): D1Statement; first<T = any>(): Promise<T | null>; all<T = any>(): Promise<{ results: T[] }>; run(): Promise<unknown> };
 type D1Database = { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<unknown[]> };
 type AssetFetcher = { fetch(request: Request): Promise<Response> };
@@ -509,6 +511,9 @@ app.get('/api/sub/:token', async c => {
     if (!response.ok || (response.url && new URL(response.url).protocol !== 'https:')) return c.text('Upstream subscription is unavailable', 502);
     const length = Number(response.headers.get('content-length') || 0);
     if (length > 2 * 1024 * 1024) return c.text('Upstream subscription response is too large', 502);
+    const upstreamBody = await response.text();
+    if (new TextEncoder().encode(upstreamBody).byteLength > 2 * 1024 * 1024) return c.text('Upstream subscription response is too large', 502);
+    const rewrittenBody = applySourceRemarks(subscription.protocol, upstreamBody);
     const headers = new Headers({
       'Content-Type': response.headers.get('content-type') || 'text/plain; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -518,7 +523,7 @@ app.get('/api/sub/:token', async c => {
       const value = response.headers.get(name);
       if (value) headers.set(name, value);
     }
-    return new Response(response.body, { status: 200, headers });
+    return new Response(rewrittenBody, { status: 200, headers });
   } catch {
     return c.text('Upstream subscription is unavailable', 502);
   }
