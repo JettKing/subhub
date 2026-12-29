@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -80,6 +82,7 @@ export default function AdminClient({
     promotionalNames: [...DEFAULT_SUBSCRIPTION_NAMING_SETTINGS.promotionalNames],
   });
   const [subscriptionNamingLoaded, setSubscriptionNamingLoaded] = useState(false);
+  const [showFullNamingPreview, setShowFullNamingPreview] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [activeCodes, setActiveCodes] = useState(0);
   const [authorizationCode, setAuthorizationCode] = useState("");
@@ -587,11 +590,21 @@ export default function AdminClient({
                 </div>
               </section>
               <section className="naming-preview" aria-live="polite">
-                <div className="naming-preview-header"><h4>实时预览</h4><span>保存前预览</span></div>
+                <div className="naming-preview-header">
+                  <div className="naming-preview-heading"><h4>实时预览</h4><span>{showFullNamingPreview ? "完整示例" : "精简摘要"}</span></div>
+                  <button className="naming-preview-toggle" type="button" aria-expanded={showFullNamingPreview} aria-controls="subscription-naming-full-preview" onClick={() => setShowFullNamingPreview((expanded) => !expanded)}>
+                    {showFullNamingPreview ? "收起预览" : "查看完整预览"}{showFullNamingPreview ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
+                </div>
                 <div className="naming-preview-profile"><span>配置名称</span><strong>{subscriptionNamingSettings.profileTitle || "—"}</strong></div>
-                <div className="naming-preview-nodes">
-                  {subscriptionNamingSettings.promotionalNames.map((name, index) => <div key={index}><span>{String(index + 1).padStart(2, "0")}</span><b>{name || "（未填写）"}</b></div>)}
-                  <div><span>其余</span><b>{subscriptionNamingSettings.sourcePrefix}全球国家地区</b></div>
+                <div id="subscription-naming-full-preview">
+                  {showFullNamingPreview ? <div className="naming-preview-nodes">
+                    {subscriptionNamingSettings.promotionalNames.map((name, index) => <div key={index}><span>{String(index + 1).padStart(2, "0")}</span><b>{name || "（未填写）"}</b></div>)}
+                    <div><span>其余</span><b>{subscriptionNamingSettings.sourcePrefix}全球国家地区</b></div>
+                  </div> : <div className="naming-preview-summary">
+                    <span>前五条</span><b>5 条宣传备注</b>
+                    <span>其余示例</span><b>{subscriptionNamingSettings.sourcePrefix}全球国家地区</b>
+                  </div>}
                 </div>
               </section>
               <div className="naming-actions">
